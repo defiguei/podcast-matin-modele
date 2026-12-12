@@ -750,7 +750,7 @@ verifier(all(x in ligne("Les actualités") for x in ("Thèmes préférés de l'a
          "actualités globales : thèmes et consignes dans leur ligne")
 verifier("Thèmes préférés" not in consigne.split("Style et règles")[1], "les thèmes ne sont plus des règles de tout l'épisode")
 locale = podcast.consigne_systeme(e, [("actu_locale", "Actu locale")], {})
-verifier("3 informations au plus de Yverdon-les-Bains" in locale and "Thèmes préférés de l'auditeur : travaux" in locale
+verifier("3 informations distinctes (moins seulement si les articles n'en offrent pas assez) de Yverdon-les-Bains" in locale and "Thèmes préférés de l'auditeur : travaux" in locale
          and "Thèmes qui ne l'intéressent pas : faits divers" in locale and "vélo" not in locale,
          "actu locale : nombre de sujets et ses propres thèmes")
 verifier("parmi ouverture, agenda, R1, R2, approfondissements, actualites, cloture" in consigne, "liste des rubriques pour les chapitres")

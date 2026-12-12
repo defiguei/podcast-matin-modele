@@ -1671,7 +1671,8 @@ def precisions_rubrique(cle_rubrique: str, effectifs: dict) -> str:
 
 
 def infos_locales(n: int) -> str:
-    return "une seule information" if n <= 1 else f"{n} informations au plus"
+    # « au plus » laissait Gemini s'arrêter à une seule : le nombre réglé est le nombre voulu.
+    return "une seule information" if n <= 1 else f"{n} informations distinctes (moins seulement si les articles n'en offrent pas assez)"
 
 
 def consigne_systeme(effectifs: dict, rubriques: list[tuple[str, str]] | None = None,
@@ -2526,7 +2527,8 @@ def preparer_contenu(effectifs: dict, cle: str, maintenant: dt.datetime, urls: l
         avec_locale = False
     if avec_locale:
         ville = effectifs["ville_habituelle"]
-        voulues = int(effectifs.get("locale_articles", 3))
+        # Assez d'articles pour le nombre de sujets voulu (plusieurs articles parlent souvent de la même chose).
+        voulues = max(int(effectifs.get("locale_articles", 3)), int(effectifs.get("locale_sujets", 2)) + 2)
         heures_locales = float(effectifs.get("locale_fraicheur_heures", 168))
         lues: list[Article] = []
         for theme in (effectifs.get("locale_preferes") or [])[:3]:      # les thèmes préférés d'abord
