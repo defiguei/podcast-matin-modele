@@ -148,13 +148,13 @@ INSTRUCTIONS_RUBRIQUES = {
                      "nouvelle, jamais une des idées déjà proposées. Note chaque idée proposée dans « idees »."),
     "actu_locale": ("L'actu locale, seulement si la section ACTU LOCALE est fournie : {infos_locales} de "
                     "{ville}, en quelques répliques chacune : de quoi il s'agit et ce que ça change au quotidien. "
-                    "Appuie-toi uniquement sur les articles fournis."),
+                    "Appuie-toi uniquement sur les articles fournis. Donne à chaque réplique le « sujet » dont elle parle (deux à cinq mots, ex. « Travaux rue de la Plaine »), un par sujet : l'auditeur s'en sert comme chapitres."),
     "approfondissements": ("À creuser, seulement si la section À APPROFONDIR est fournie : un segment "
                            "plus fouillé par sujet demandé (contexte, enjeux, ce qui va suivre), en t'appuyant "
-                           "sur les articles fournis."),
+                           "sur les articles fournis. Donne à chaque réplique le « sujet » dont elle parle (deux à cinq mots, ex. « Réforme des retraites »), un par sujet : l'auditeur s'en sert comme chapitres."),
     "actualites": ("Les actualités : choisis les {n} sujets les plus importants ou les plus intéressants pour "
                    "l'auditeur ({d_abord} d'abord s'il y en a, puis l'international). Pour chaque "
-                   "sujet : de quoi il s'agit et pourquoi ça compte, en 2 à 5 répliques, avec des transitions naturelles."),
+                   "sujet : de quoi il s'agit et pourquoi ça compte, en 2 à 5 répliques, avec des transitions naturelles. Donne à chaque réplique le « sujet » dont elle parle (deux à cinq mots, ex. « Budget vaudois adopté »), un par sujet : l'auditeur s'en sert comme chapitres."),
     "cloture": "Clôture (2 ou 3 répliques) : rappel du premier rendez-vous du jour s'il y en a un, puis le mot de la fin.",
 }
 
@@ -1766,8 +1766,9 @@ def schema_script(noms: list[str], rubriques: list[str] | None = None) -> dict:
         proprietes["sujet"] = {"type": "string",
                                "description": "Dans une rubrique qui traite plusieurs sujets (actualités, actu locale…) : "
                                               "le sujet dont parle la réplique, en deux à cinq mots, identique pour toutes "
-                                              "les répliques de ce sujet. Vide pour une rubrique d'un seul sujet."}
-        requis.append("rubrique")
+                                              "les répliques de ce sujet ; toujours rempli dans les actualités, "
+                                              "l'actu locale et À creuser. Vide pour une rubrique d'un seul sujet."}
+        requis += ["rubrique", "sujet"]
     return {
         "type": "object",
         "properties": {

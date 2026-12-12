@@ -21,7 +21,7 @@ import { nomValide, objetDuNom, objetAudio } from "./audio.js";
 import { nouvellesClesVapid, abonnementValide, envoyerNotification } from "./notifications.js";
 import { donneesApp, episodeApp, enregistrerRubrique, nouvelOrdre, REGLAGES_APP, LISTES_APP, lienAudio, cleEpisode, nettoyerResultats, nettoyerChapitres, rangerResultats, nettoyerSources, telechargerFeries } from "./miniapp.js";
 
-export const VERSION = "2026-12-12.2";
+export const VERSION = "2026-12-12.3";
 const MAX_REFAITS = 6;
 const REMPLACEMENT_MS = 60 * 60 * 1000;   // « Remplacer par un neuf » : l'ancien n'est retiré que si le neuf arrive dans l'heure
 const MAX_RECHERCHES = 15;
@@ -33,6 +33,7 @@ const CONSERVATION_MOIS = 12; // audio, textes et archives : le mois en cours et
 
 // Nouveautés de cette version : annoncées par notification après la mise à jour.
 const NOUVEAUTES = [
+  "Chapitres : l'Actu locale et À creuser sont maintenant découpées par sujet, comme les Actualités globales.",
   "Chapitres : dans une rubrique qui traite plusieurs sujets (Actualités, Actu locale…), chaque sujet a son chapitre, listé sous la rubrique ; touche-le pour y aller, ou passe au suivant avec ⏭ (aussi dans ton appli de podcasts).",
   "Lecteur : passe d'une rubrique à l'autre (Actu locale, Actualités, Agenda…) avec ⏮ ⏭ sous le lecteur, ⏭ dans le mini-lecteur, ou piste suivante / précédente sur l'écran verrouillé et le casque ; la rubrique en cours s'affiche.",
   "Réglages › Durée et style : « Selon le jour » pour choisir la durée et le ton de chaque jour (10 min le samedi, conteur le dimanche…), aussi à la voix ; « Plus court / Plus long » sur un épisode ne change alors que son jour.",

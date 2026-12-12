@@ -1609,6 +1609,9 @@ verifier(_ch == [(0.0, "Ouverture"), (5, "Actualités"), (5, "Budget vaudois ado
 _plat = podcast.chapitres_a_plat(_ch)
 verifier(_plat == [(0.0, "Ouverture"), (5, "Actualités · Budget vaudois adopté"), (20, "Actualités · Premières neiges"),
                    (35, "Actualités · Record au CERN"), (50, "Météo"), (60, "Clôture")], f"chapitres à plat pour le MP3 et les applis ({_plat})")
+verifier(all("« sujet »" in podcast.INSTRUCTIONS_RUBRIQUES[c] for c in ("actualites", "actu_locale", "approfondissements"))
+         and "sujet" in podcast.schema_script(["Léa"], ["actualites"])["properties"]["repliques"]["items"]["required"],
+         "actualités, actu locale et À creuser : la consigne demande un sujet par réplique")
 verifier("sujet" in podcast.schema_script(["Léa"], ["actualites"])["properties"]["repliques"]["items"]["properties"],
          "le schéma demande le sujet de chaque réplique")
 
