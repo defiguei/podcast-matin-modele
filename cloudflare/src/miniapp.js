@@ -6,7 +6,7 @@ import {
   JOURS, NOMS_JOURS, COURTS_JOURS, LONGUEURS, SOURCES, RUBRIQUES, etatRegle, prochainPassage, decrirePeriode,
   heurePrevue, prochainEpisode, ajouterJours, dateCourte, nomRubrique, dateOuNull, nettoyerListe,
   VOIX, VOIX_CONSEILLEES, VITESSES, TONS, DESCRIPTIONS_TONS, CONSIGNES_PRETES, CONSIGNES_PRETES_RUBRIQUES, CHEMINS_CONSIGNES, TRANSPORTS, fluxActus, profilPays, PAYS, DELAIS_RATTRAPAGE,
-  DEVISES, CANTONS, MODES_VOIX, sourcesAuto, estFerie, nomFerie, animateursDuJour, placesDuJour, normaliserTexte,
+  DEVISES, CANTONS, MODES_VOIX, MODES_FORMAT, formatJourSemaine, formatDuJour, sourcesAuto, estFerie, nomFerie, animateursDuJour, placesDuJour, normaliserTexte,
   jourDeSemaine, MODELES_RUBRIQUES, CATEGORIES_RUBRIQUES, catalogueRubriques, nouvelleRegle, modifierRegle,
   INFOS_SOURCES, sourceConnue, rubriqueExistante, idRubriqueSource, sourcesUtilisables, RENDUS, minutesPoint, recherchesWeb, RANGEMENT_SOURCES, fluxProposes, MAX_SOURCES_RUBRIQUE,
   SOURCES_PAR_MODELE, SOURCES_INTEGREES, nommerAgendas,
@@ -29,7 +29,7 @@ export const REGLAGES_APP = [
   "actus.ville", "actus.fraicheur_heures", "actus.articles",
   "actus.locale_sujets", "actus.locale_articles", "actus.locale_fraicheur_heures", "actus.locale_pause_deplacement",
   "planning.rattrapage", "planning.delai_rattrapage", "planning.feries", "planning.avance_minutes",
-  "planning.feries_region", "voix.solo", "voix.mode", "pays",
+  "planning.feries_region", "voix.solo", "voix.mode", "format.mode", "pays",
 ];
 
 // ───────────────────────────── liens audio ──────────────────────────────────
@@ -213,7 +213,7 @@ export function donneesApp(config, etat, ctx, version, liens = { episodes: {}, v
     prochain: prochain ? { ...prochain, texte: dateCourte(prochain.date) } : null,
     sautes: config.planning.exceptions.filter((e) => e.heure === null && e.date >= aujourdHui)
       .map((e) => ({ date: e.date, texte: dateCourte(e.date) })),
-    format: { duree_minutes: config.format.duree_minutes, nombre_sujets: config.format.nombre_sujets },
+    format: { duree_minutes: formatDuJour(config, prochain?.date || aujourdHui).duree_minutes, nombre_sujets: config.format.nombre_sujets },
     animateurs: animateursDuJour(config, prochain?.date || aujourdHui).map((a) => a.nom),
     agenda_apercu: (etat.agenda_apercu || []).filter((ev) => !config.agenda.exclus.includes(ev.agenda)),
     agenda_lu: etat.agendas_vus || null,
@@ -235,7 +235,9 @@ export function donneesApp(config, etat, ctx, version, liens = { episodes: {}, v
     // Chaque recherche ponctuelle a sa page de résultats : le dernier podcast, ou les résultats écrits.
     recherches_resultats: resultatsParRecherche(config, etat, liens, ctx.ms || Date.now()),
     reglages: {
-      format: config.format,
+      // Mode « selon le jour » : durée et ton de chaque jour (habituels quand le jour n'a rien de propre).
+      format: { ...config.format, par_jour: Object.fromEntries(JOURS.map((j) => [j, formatJourSemaine({ ...config.format, mode: "jours" }, j)])),
+                du_prochain: formatDuJour(config, prochain?.date || aujourdHui) },
       voix: { vitesse: config.voix.vitesse, tutoiement: config.voix.tutoiement, prenom: config.voix.prenom, animateurs: config.voix.animateurs,
               solo: Boolean(config.voix.solo), mode: config.voix.mode || "fixe",
               // Chaque voix est un animateur possible : ses prénoms et celles qu'on n'utilise pas.
@@ -274,7 +276,7 @@ export function donneesApp(config, etat, ctx, version, liens = { episodes: {}, v
               voix: VOIX.map(([nom, description, genre]) => ({ nom, description, genre, conseillee: VOIX_CONSEILLEES.includes(nom) })),
               vitesses: VITESSES, tons: TONS, descriptions_tons: DESCRIPTIONS_TONS, consignes_pretes: CONSIGNES_PRETES,
               consignes_pretes_rubriques: CONSIGNES_PRETES_RUBRIQUES, sources_par_modele: SOURCES_PAR_MODELE, sources_integrees: SOURCES_INTEGREES, transports: Object.fromEntries(Object.entries(TRANSPORTS).filter(([k]) => k !== "peu_importe")),
-              delais: DELAIS_RATTRAPAGE, devises: DEVISES, regions: CANTONS, modes_voix: MODES_VOIX,
+              delais: DELAIS_RATTRAPAGE, devises: DEVISES, regions: CANTONS, modes_voix: MODES_VOIX, modes_format: MODES_FORMAT,
               pays: Object.entries(PAYS).map(([code, p]) => [code, p.nom]) },
   };
 }

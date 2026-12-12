@@ -218,6 +218,8 @@ export const REGIONS_FERIES = [
 ];
 export const CANTONS = REGIONS_FERIES.filter(([c]) => c.startsWith("CH-"));
 export const MODES_VOIX = { fixe: "Toujours les mêmes", jours: "Selon le jour", aleatoire: "Au hasard" };
+// Durée et ton : les mêmes tous les jours, ou choisis jour par jour (comme les voix).
+export const MODES_FORMAT = { fixe: "Tous les jours pareil", jours: "Selon le jour" };
 
 // Rubriques intégrées du déroulé. Les rubriques créées par l'auditeur (« R1 », « R2 »…)
 // s'ajoutent à celles-ci. « approfondissements » garde sa clé pour les anciennes sauvegardes.
@@ -339,7 +341,9 @@ export function configParDefaut() {
       feries_region: "CH-VD", // canton ou pays des jours fériés
       feries_cache: {},       // { "2027": [["2027-01-01", "Nouvel an"], …] } pour les autres que Vaud
     },
-    format: { duree_minutes: 3, nombre_sujets: 3, ton: "naturel" },
+    // mode « jours » : jours = { sam: { duree_minutes: 8, ton: "conteur" } } ; un jour ou un champ absent
+    // reprend la durée et le ton habituels (duree_minutes, ton).
+    format: { duree_minutes: 3, nombre_sujets: 3, ton: "naturel", mode: "fixe", jours: {} },
     // Chaque voix est un animateur possible, sous son nom (celui de la voix, sauf si
     // l'auditeur lui donne un prénom) ; une voix désactivée n'est jamais choisie.
     voix: {
@@ -409,6 +413,7 @@ export const REGLAGES = {
   "format.duree_minutes": { nom: "Durée (min)", valider: decimal(2, 12) },
   "format.nombre_sujets": { nom: "Nombre de sujets (actualités globales)", valider: entier(1, 8) },
   "format.ton": { nom: "Ton", valider: parmi(Object.keys(TONS)) },
+  "format.mode": { nom: "Durée et ton", gemini: "Durée et ton : les mêmes tous les jours (fixe) ou choisis jour par jour (jours, voir format_jour)", valider: parmi(Object.keys(MODES_FORMAT)) },
   "voix.vitesse": { nom: "Vitesse", valider: parmi(VITESSES) },
   "voix.tutoiement": { nom: "Tutoiement", valider: booleen },
   "voix.prenom": { nom: "Ton prénom", valider: texteCourt(40) },
@@ -495,6 +500,7 @@ export function afficherValeur(chemin, valeur) {
   if (Array.isArray(valeur)) return valeur.length ? valeur.join(", ") : "aucun";
   if (chemin === "format.ton") return TONS[valeur] || valeur;
   if (chemin === "voix.mode") return MODES_VOIX[valeur] || valeur;
+  if (chemin === "format.mode") return MODES_FORMAT[valeur] || valeur;
   if (chemin === "planning.feries_region") return (REGIONS_FERIES.find(([c]) => c === valeur) || [, valeur])[1];
   if (chemin === "pays") return PAYS[valeur]?.nom || valeur;
   if (valeur === "" || valeur == null) return "—";
@@ -993,6 +999,60 @@ function completerVoix(ancienne, base) {
   return v;
 }
 
+// ───────────────────────── durée et ton selon le jour ─────────────────────────
+
+const DUREE_MIN = 2, DUREE_MAX = 12;
+const dureeValide = (x) => { const n = Math.round(Number(x) * 2) / 2; return Number.isFinite(n) && n >= DUREE_MIN && n <= DUREE_MAX ? n : null; };
+
+// Ne garde, pour chaque jour, que ce qui diffère des réglages habituels.
+function nettoyerFormatJours(f) {
+  const jours = {};
+  for (const j of JOURS) {
+    const brut = f.jours?.[j] && typeof f.jours[j] === "object" ? f.jours[j] : {};
+    const jour = {};
+    const duree = dureeValide(brut.duree_minutes);
+    if (duree !== null && duree !== f.duree_minutes) jour.duree_minutes = duree;
+    if (TONS[brut.ton] && brut.ton !== f.ton) jour.ton = brut.ton;
+    if (Object.keys(jour).length) jours[j] = jour;
+  }
+  return jours;
+}
+
+// Durée et ton d'un jour de la semaine : ceux du jour en mode « selon le jour », sinon les habituels.
+export function formatJourSemaine(f, jour) {
+  const propre = f.mode === "jours" ? f.jours?.[jour] || {} : {};
+  return { duree_minutes: dureeValide(propre.duree_minutes) ?? f.duree_minutes, ton: TONS[propre.ton] ? propre.ton : f.ton };
+}
+export const formatDuJour = (config, dateIso) => formatJourSemaine(config.format, jourDeSemaine(dateIso));
+
+// Durée et/ou ton d'un jour (mode « selon le jour ») ; une valeur égale à l'habitude n'est pas gardée à part.
+export function choisirFormatJour(f, jour, { duree_minutes, ton } = {}) {
+  if (!JOURS.includes(jour)) throw new Error("jour inconnu");
+  const actuel = { ...(f.jours?.[jour] || {}) };
+  if (duree_minutes !== undefined && duree_minutes !== null && duree_minutes !== "") {
+    const n = dureeValide(String(duree_minutes).replace(",", "."));
+    if (n === null) throw new Error(`durée attendue entre ${DUREE_MIN} et ${DUREE_MAX} minutes`);
+    actuel.duree_minutes = n;
+  }
+  if (ton !== undefined && ton !== null && ton !== "") {
+    const cle = Object.keys(TONS).find((t) => normaliserTexte(t) === normaliserTexte(ton) || normaliserTexte(TONS[t]) === normaliserTexte(ton));
+    if (!cle) throw new Error(`ton inconnu : ${ton}`);
+    actuel.ton = cle;
+  }
+  f.jours = nettoyerFormatJours({ ...f, jours: { ...(f.jours || {}), [jour]: actuel } });
+  const effectif = formatJourSemaine({ ...f, mode: "jours" }, jour);
+  return `${majusculeJour(jour)} : ${String(effectif.duree_minutes).replace(".", ",")} min, ${(TONS[effectif.ton] || effectif.ton).toLowerCase()}`;
+}
+const majusculeJour = (j) => NOMS_JOURS[j][0].toUpperCase() + NOMS_JOURS[j].slice(1);
+
+function completerFormat(resultat) {
+  const f = resultat.format;
+  f.duree_minutes = dureeValide(f.duree_minutes) ?? 3;
+  if (!TONS[f.ton]) f.ton = "naturel";
+  if (!MODES_FORMAT[f.mode]) f.mode = "fixe";
+  f.jours = nettoyerFormatJours(f);
+}
+
 // Jours fériés du canton de Vaud.
 export function estFerieVaud(dateIso) {
   const annee = Number(dateIso.slice(0, 4));
@@ -1190,6 +1250,7 @@ export function completerConfig(config) {
   for (const cle of ["planning", "format", "agenda", "actus"]) resultat[cle] = { ...base[cle], ...(config?.[cle] || {}) };
   delete resultat.actus.citer_sources;   // ancien réglage : les sources sont toujours dans la fiche de l'épisode
   completerConsignes(resultat, config);
+  completerFormat(resultat);
   resultat.voix = completerVoix(config?.voix, base.voix);
   resultat.planning.jours = { ...base.planning.jours, ...(config?.planning?.jours || {}) };
   if (!Array.isArray(resultat.deroule) || !resultat.deroule.length) resultat.deroule = base.deroule;

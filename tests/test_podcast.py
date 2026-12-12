@@ -1579,6 +1579,25 @@ try:
 finally:
     podcast.telecharger, podcast.demander_json, podcast.chercher_actus, podcast.articles_de_flux, podcast.lire_actualites = _anciens_v
 
+# Chapitres dans le MP3 (ID3 CHAP/CTOC) : les applis de podcasts passent d'une rubrique à l'autre.
+_id3 = podcast.etiquette_chapitres([(0.0, "Agenda"), (12.4, "Actu locale"), (40.0, "Actualités")], 95.0, "Mardi été")
+verifier(_id3.startswith(b"ID3\x03") and _id3.count(b"CHAP") == 3 and b"CTOC" in _id3
+         and "Actu locale".encode("utf-16-le") in _id3 and (12400).to_bytes(4, "big") + (40000).to_bytes(4, "big") in _id3
+         and (95000).to_bytes(4, "big") in _id3, "étiquette ID3 : trois chapitres avec début, fin et titre")
+_taille = _id3[6:10]
+verifier(((_taille[0] << 21) | (_taille[1] << 14) | (_taille[2] << 7) | _taille[3]) == len(_id3) - 10 and all(o < 0x80 for o in _taille),
+         "étiquette ID3 : taille « synchsafe » exacte")
+verifier(podcast.etiquette_chapitres([(0, "Seul")], 30, "") == b"" and podcast.etiquette_chapitres([(0, "Seul")], 30, "T").count(b"CHAP") == 0,
+         "un seul chapitre : pas de table de chapitres")
+# Durée, ton et animateurs selon le jour : ceux du jour de l'épisode (rattrapage compris).
+_cfg = {"format": {"duree_minutes": 5, "ton": "naturel", "mode": "jours"}, "voix": {"animateurs": [{"nom": "Léa", "voix": "Aoede"}]}}
+_par = {"sam": {"duree_minutes": 10, "ton": "conteur", "animateurs": [{"nom": "Iris", "voix": "Kore"}, {"nom": "Hugo", "voix": "Puck"}]}}
+_sam = podcast.config_du_jour(_cfg, _par, dt.date(2026, 10, 24))
+verifier(_sam["format"]["duree_minutes"] == 10 and _sam["format"]["ton"] == "conteur" and _sam["voix"]["animateurs"][0]["nom"] == "Iris"
+         and _cfg["format"]["duree_minutes"] == 5, "config du samedi : durée, ton et voix du samedi (la config d'origine intacte)")
+verifier(podcast.config_du_jour(_cfg, _par, dt.date(2026, 10, 20)) is _cfg and podcast.config_du_jour(_cfg, None, dt.date(2026, 10, 24)) is _cfg,
+         "jour sans réglage ou ancien bot : config inchangée")
+
 print("\nRÉSULTAT :", "tout est vert ✅" if not echecs else f"{len(echecs)} échec(s) ❌")
 for e in echecs:
     print("  -", e)

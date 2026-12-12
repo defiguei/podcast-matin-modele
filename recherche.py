@@ -200,6 +200,7 @@ def lancer_point(regles: list[dict], collectes: list[moteur.Collecte], effectifs
         script, pcm, taux, chapitres = point_podcast(regle, collecte, effectifs, cle_gemini, maintenant)
         mp3 = p.encoder_mp3(pcm, taux, effectifs["debit_mp3_kbps"])
         duree = round(len(pcm) / (2 * taux))
+        mp3 = p.etiquette_chapitres(chapitres, len(pcm) / (2 * taux) + 1.1, script["titre"]) + mp3
         nom_bot = f"{maintenant:%Y-%m}/point-{regle['id']}-{maintenant:%Y-%m-%d-%H%M%S}.mp3"
         audio_bot = nom_bot if bot.deposer(nom_bot, mp3, "audio/mpeg") else None
         sources = [{"titre": t, "lien": u} for t, u in dict.fromkeys(collecte.liens) if u.startswith("https://")][:8]

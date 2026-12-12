@@ -262,6 +262,11 @@ nav.onglets-bas button[aria-current="page"] { color: var(--aube); font-weight: 6
 .lecteur .haut { display: flex; align-items: center; gap: 12px; }
 .lire { width: 52px; height: 52px; flex: none; border: 0; border-radius: 50%; background: var(--texte); color: var(--fond); display: flex; align-items: center; justify-content: center; }
 .lire.petit { width: 40px; height: 40px; }
+.saut-chap { width: 40px; height: 40px; flex: none; border: 1.5px solid var(--trait-2); border-radius: 50%; background: transparent; color: var(--texte); display: flex; align-items: center; justify-content: center; padding: 0; }
+.saut-chap:disabled { opacity: .35; }
+#mini .saut-chap { width: 36px; height: 36px; border: 0; }
+.sauts { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.sauts .nom-chap { flex: 1; min-width: 0; text-align: center; font-size: 14px; font-weight: 600; color: var(--aube); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 input.avance { width: 100%; accent-color: var(--aube); margin: 0; height: 24px; }
 .vitesse { flex: none; min-width: 50px; height: 36px; padding: 0 8px; border: 1.5px solid var(--trait-2); border-radius: 999px; background: transparent; color: var(--doux-2); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .vitesse.rapide { background: var(--aube-fond); border-color: var(--aube); color: var(--aube); }
@@ -447,6 +452,7 @@ select.compacte { appearance: none; background-image: url("data:image/svg+xml,%3
   <button type="button" id="mini-titre" class="t"></button>
   <button type="button" class="vitesse petite" data-vitesse aria-label="Vitesse de lecture"></button>
   <button type="button" class="lire petit" data-mini aria-label="Lecture"></button>
+  <button type="button" class="saut-chap cache" data-chap-saut="1" aria-label="Rubrique suivante"></button>
   <div class="barre-mini" aria-hidden="true"><i></i></div>
 </div>
 <nav class="onglets-bas cache" id="nav" aria-label="Navigation"></nav>
@@ -533,6 +539,8 @@ ICONES.integree = ICONES.aube;
 const icone = (nom, taille = 22, epaisseur = 1.8) => `<svg width="${taille}" height="${taille}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${epaisseur}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nom]}</svg>`;
 const LECTURE = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
 const PAUSE = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>';
+const CHAP_SUIVANT = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7zM17 5h2.5v14H17z" fill="currentColor"/></svg>';
+const CHAP_PRECEDENT = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L9 12l10 7zM4.5 5H7v14H4.5z" fill="currentColor"/></svg>';
 const POIGNEE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const interrupteur = (nom, coche, attributs) => `<button type="button" class="interrupteur" role="switch" aria-checked="${Boolean(coche)}" ${attributs}>${nom}<span class="rail"><span></span></span></button>`;
 
@@ -925,11 +933,15 @@ function jouer(ep, depuis = null) {
       if (garde) preparerLocal(ep.cle);
     }
     if ("mediaSession" in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: ep.titre, artist: (S.d.animateurs || []).join(" & "), album: "Podcast Matin" });
       navigator.mediaSession.setActionHandler("play", () => audio.play());
       navigator.mediaSession.setActionHandler("pause", () => audio.pause());
       navigator.mediaSession.setActionHandler("seekbackward", () => { audio.currentTime = Math.max(0, audio.currentTime - 15); });
       navigator.mediaSession.setActionHandler("seekforward", () => { audio.currentTime = audio.currentTime + 30; });
+      const sauts = (ep.chapitres || []).length > 1;
+      for (const [action, sens] of [["nexttrack", 1], ["previoustrack", -1]]) {
+        try { navigator.mediaSession.setActionHandler(action, sauts ? () => sauterChapitre(sens) : null); } catch (e) { /* action inconnue */ }
+      }
+      CHAP_VU.cle = null;
     }
   }
   else if (audio.paused && L.source === "reseau") {
@@ -985,12 +997,41 @@ function basculer(ep) {
   if (L.cle === ep.cle && !audio.paused) audio.pause(); else jouer(ep);
 }
 
+// Chapitres (une rubrique chacun) : celui qu'on écoute, et le passage au suivant ou au précédent,
+// depuis le lecteur, le mini-lecteur, l'écran verrouillé ou le casque (piste suivante / précédente).
+function chapitreEnCours(ep, position) {
+  let i = -1;
+  (ep?.chapitres || []).forEach(([t], k) => { if (position + 0.5 >= Number(t)) i = k; });
+  return i;
+}
+function sauterChapitre(sens) {
+  const ep = L.ep, ch = ep?.chapitres || [];
+  if (!ep || ch.length < 2) return;
+  const position = positionActuelle(), i = Math.max(0, chapitreEnCours(ep, position));
+  // En arrière : d'abord le début de la rubrique en cours (comme une piste), puis la précédente.
+  const cible = sens > 0 ? i + 1 : position - Number(ch[i][0]) > 3 ? i : i - 1;
+  if (cible >= ch.length) return annoncer("C'est la dernière rubrique de l'épisode.");
+  vibrer("choix");
+  jouer(ep, Number(ch[Math.max(0, cible)][0]));
+}
+const CHAP_VU = { cle: null, i: null };
+function annoncerChapitre(ep, i) {
+  if (!("mediaSession" in navigator) || (CHAP_VU.cle === ep.cle && CHAP_VU.i === i)) return;
+  CHAP_VU.cle = ep.cle; CHAP_VU.i = i;
+  const ch = ep.chapitres || [];
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: ep.titre, album: "Podcast Matin",
+      artist: i >= 0 && ch.length > 1 ? ch[i][1] : (S.d.animateurs || []).join(" & ") });
+  } catch (e) { /* navigateur sans MediaMetadata */ }
+}
+
 function duree(ep) { return (L.cle === ep.cle && isFinite(audio.duration) && audio.duration) || ep.duree || 0; }
 
 function vueLecteur(ep) {
   const actif = L.cle === ep.cle;
   const position = actif ? audio.currentTime : 0;
   const total = duree(ep);
+  const sauts = (ep.chapitres || []).length > 1;
   if (!ep.audio) {
     return `<div class="lecteur"><p class="aide">L'audio de cet épisode n'est plus disponible : il date d'avant que ton bot garde les fichiers lui-même.</p></div>`;
   }
@@ -1003,6 +1044,10 @@ function vueLecteur(ep) {
       </div>
       ${boutonVitesse()}
     </div>
+    ${sauts ? `<div class="sauts">
+      <button type="button" class="saut-chap" data-chap-saut="-1" data-chap-ep="${h(ep.cle)}" aria-label="Rubrique précédente" ${!actif || position < 1 ? "disabled" : ""}>${CHAP_PRECEDENT}</button>
+      <span class="nom-chap" data-chap-nom="${h(ep.cle)}">${h(ep.chapitres[Math.max(0, chapitreEnCours(ep, position))][1])}</span>
+      <button type="button" class="saut-chap" data-chap-saut="1" data-chap-ep="${h(ep.cle)}" aria-label="Rubrique suivante">${CHAP_SUIVANT}</button></div>` : ""}
     ${ep.chapitres.length ? `<div class="chapitres">${ep.chapitres.map(([t, titre], i) => `<button type="button" data-chapitre="${h(ep.cle)}" data-t="${t}" data-i="${i}">
       <span>${minSec(t)}</span><span>${h(titre)}</span></button>`).join("")}</div>` : ""}
   </div>`;
@@ -1028,10 +1073,19 @@ function majLecteur() {
     const debut = Number(b.dataset.t), suivant = tous[i + 1] ? Number(tous[i + 1].dataset.t) : Infinity;
     b.classList.toggle("encours", position >= debut && position < suivant && (position > 0 || !audio.paused));
   });
+  const ch = ep.chapitres || [], iChap = chapitreEnCours(ep, position);
+  document.querySelectorAll(`[data-chap-ep="${CSS.escape(ep.cle)}"]`).forEach((b) => {
+    b.disabled = b.dataset.chapSaut === "1" ? iChap >= ch.length - 1 : position < 1;
+  });
+  document.querySelectorAll(`[data-chap-nom="${CSS.escape(ep.cle)}"]`).forEach((n) => { n.textContent = ch[Math.max(0, iChap)]?.[1] || ""; });
+  const sautMini = miniEl.querySelector("[data-chap-saut]");
+  sautMini.innerHTML = CHAP_SUIVANT;
+  sautMini.classList.toggle("cache", ch.length < 2 || iChap >= ch.length - 1);
+  annoncerChapitre(ep, iChap);
   // Mini-lecteur en bas, sauf sur l'écran qui montre déjà ce lecteur.
   const visible = document.querySelector(`[data-lecteur="${CSS.escape(ep.cle)}"]`);
   miniEl.classList.toggle("cache", Boolean(visible) || S.ecran === "fiche");
-  miniEl.querySelector(".t").textContent = ep.titre;
+  miniEl.querySelector(".t").textContent = iChap >= 0 && ch.length > 1 ? `${ch[iChap][1]} · ${ep.titre}` : ep.titre;
   miniEl.querySelector(".barre-mini i").style.width = `${total ? (100 * position) / total : 0}%`;
   const b = miniEl.querySelector("[data-mini]");
   b.innerHTML = audio.paused ? LECTURE : PAUSE;
@@ -2941,7 +2995,7 @@ const nomPays = () => (S.d.listes.pays.find(([c]) => c === S.d.pays) || [, ""])[
 const SECTIONS = [
   ["moi", "Moi", "moi", (r) => [r.voix.prenom || "prénom ?", r.actus.ville || "ville ?", nomPays()].filter(Boolean).join(" · ")],
   ["voix", "Voix", "voix", (r) => `${r.voix.animateurs.map((a) => a.nom).join(" & ")} · vitesse ${r.voix.vitesse}`],
-  ["style", "Durée et style", "format", (r) => `${nombre(r.format.duree_minutes)} min · ${(S.d.listes.tons[r.format.ton] || "").toLowerCase()} · ${r.consignes.length ? `${r.consignes.length} consigne${r.consignes.length > 1 ? "s" : ""}` : "aucune consigne"}`],
+  ["style", "Durée et style", "format", (r) => `${r.format.mode === "jours" ? `selon le jour · prochain : ${nombre(r.format.du_prochain.duree_minutes)} min` : `${nombre(r.format.duree_minutes)} min · ${(S.d.listes.tons[r.format.ton] || "").toLowerCase()}`} · ${r.consignes.length ? `${r.consignes.length} consigne${r.consignes.length > 1 ? "s" : ""}` : "aucune consigne"}`],
   ["sources", "Sources", "sources", () => {
     const s = S.d.reglages.sources, n = (x, mot) => `${x} ${mot}${x > 1 ? "s" : ""}`;
     const services = s.categories.filter((c) => c.type === "services" && !c.coupee).length;
@@ -3037,15 +3091,7 @@ function vueReglage() {
     voix: () => vueVoix(),
     sources: () => vueSources(),
     gemini: () => vueGemini(),
-    style: () => `<section class="bloc">
-        <div class="reglage"><span>Durée visée</span><output id="duree-valeur" style="font-weight:600;font-variant-numeric:tabular-nums">${h(nombre(r.format.duree_minutes))} min</output></div>
-        <input type="range" class="avance" min="2" max="12" step="0.5" value="${r.format.duree_minutes}" data-duree aria-label="Durée visée en minutes" style="margin:6px 0 10px">
-        <div class="puces-choix">${[3, 5, 8, 10, 12].map((v) => `<button type="button" data-pas="format.duree_minutes" data-valeur="${v}" aria-pressed="${Number(r.format.duree_minutes) === v}">${v} min</button>`).join("")}</div>
-        <p class="aide">Glisse le curseur ou touche une durée. Gemini écrit parfois plus court que demandé : le podcast mesure ce qu'il écrit vraiment et demande un peu plus la fois suivante, tout seul.</p>
-      </section>
-      <div class="champ"><label for="choix-ton">Ton</label><select id="choix-ton" class="saisie" data-regler="format.ton">
-        ${Object.entries(d.listes.tons).map(([v, n]) => `<option value="${v}"${r.format.ton === v ? " selected" : ""}>${h(n)}</option>`).join("")}</select>
-        <p class="aide">${h((d.listes.descriptions_tons || {})[r.format.ton] || "")}</p></div>
+    style: () => `${vueDureeTon()}
       <h2 style="margin-top:6px">Consignes de style</h2>
       <p class="aide">Pour tout l'épisode : le ton, le rythme, les transitions. Une consigne propre à une rubrique (l'agenda, les actualités…) se met dans sa fiche, depuis l'onglet Épisode.</p>
       ${blocConsignes("consignes", r.consignes, d.listes.consignes_pretes, "Ex. plus d'humour le vendredi", (c, i) => RAPPEL_AGENDA.test(c)
@@ -3126,6 +3172,39 @@ function vueHorsLigne() {
 // Chaque voix est un animateur possible, appelé par son prénom (son nom de voix
 // tant qu'on ne lui en donne pas). Les habituels, les jours et le tirage au sort
 // se choisissent parmi les voix utilisées.
+// Durée et ton : les mêmes tous les jours, ou choisis jour par jour (comme les voix).
+function vueDureeTon() {
+  const d = S.d, r = d.reglages, f = r.format, parJour = f.mode === "jours";
+  const segments = `<div class="segments" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    ${Object.entries(d.listes.modes_format).map(([m, n]) => `<button type="button" data-valeur-segment="${m}" data-chemin="format.mode" aria-pressed="${(f.mode || "fixe") === m}">${n}</button>`).join("")}</div>`;
+  if (!parJour) return `${segments}
+      <section class="bloc">
+        <div class="reglage"><span>Durée visée</span><output id="duree-valeur" style="font-weight:600;font-variant-numeric:tabular-nums">${h(nombre(r.format.duree_minutes))} min</output></div>
+        <input type="range" class="avance" min="2" max="12" step="0.5" value="${r.format.duree_minutes}" data-duree aria-label="Durée visée en minutes" style="margin:6px 0 10px">
+        <div class="puces-choix">${[3, 5, 8, 10, 12].map((v) => `<button type="button" data-pas="format.duree_minutes" data-valeur="${v}" aria-pressed="${Number(r.format.duree_minutes) === v}">${v} min</button>`).join("")}</div>
+        <p class="aide">Glisse le curseur ou touche une durée. Gemini écrit parfois plus court que demandé : le podcast mesure ce qu'il écrit vraiment et demande un peu plus la fois suivante, tout seul.</p>
+      </section>
+      <div class="champ"><label for="choix-ton">Ton</label><select id="choix-ton" class="saisie" data-regler="format.ton">
+        ${Object.entries(d.listes.tons).map(([v, n]) => `<option value="${v}"${r.format.ton === v ? " selected" : ""}>${h(n)}</option>`).join("")}</select>
+        <p class="aide">${h((d.listes.descriptions_tons || {})[r.format.ton] || "")}</p></div>`;
+  const durees = [];
+  for (let v = 2; v <= 12; v += 0.5) durees.push(v);
+  const prochain = f.du_prochain || f;
+  return `${segments}
+    <p class="aide" style="font-size:14px;color:var(--doux-2)">Prochain épisode : ${h(nombre(prochain.duree_minutes))} min · ${h((d.listes.tons[prochain.ton] || "").toLowerCase())}</p>
+    <div class="bloc">${d.listes.jours.map(([j, court, long]) => {
+      const jf = f.par_jour[j];
+      return `<div class="jour-voix${d.planning.jours[j] ? "" : " grise"}">
+        <span title="${majuscule(long)}${d.planning.jours[j] ? "" : " : pas d'épisode"}">${court}</span>
+        <div style="grid-template-columns:88px minmax(0,1fr)">
+          <select class="compacte" data-format-jour="${j}" data-format-champ="duree_minutes" aria-label="${majuscule(long)} : durée">
+            ${durees.map((v) => `<option value="${v}" ${Number(jf.duree_minutes) === v ? "selected" : ""}>${nombre(v)} min</option>`).join("")}</select>
+          <select class="compacte" data-format-jour="${j}" data-format-champ="ton" aria-label="${majuscule(long)} : ton">
+            ${Object.entries(d.listes.tons).map(([v, n]) => `<option value="${v}" ${jf.ton === v ? "selected" : ""}>${h(n)}</option>`).join("")}</select></div></div>`;
+    }).join("")}</div>
+    <p class="aide">Choisis la durée et le ton de chaque jour.${Object.values(d.planning.jours).some((x) => !x) ? " Les jours grisés n'ont pas d'épisode (Planning)." : ""} Le podcast mesure ce que Gemini écrit vraiment et ajuste tout seul.</p>`;
+}
+
 function vueVoix() {
   const d = S.d, r = d.reglages, v = r.voix;
   const nomDe = (voix) => (v.noms || {})[voix] || voix;
@@ -3450,6 +3529,12 @@ document.addEventListener("click", (ev) => {
     if (L.cle === "idees:dernier") { S.recherche = null; return aller("resultats"); }
     S.episode = L.cle; return aller("episode");
   }
+  if (ds.chapSaut) {
+    // Le lecteur d'un épisode qu'on n'écoute pas encore : « suivante » le lance à sa deuxième rubrique.
+    const autre = ds.chapEp && ds.chapEp !== L.cle ? episodeParCle(ds.chapEp) : null;
+    if (autre) return jouer(autre, Number(ds.chapSaut) > 0 ? Number(autre.chapitres[1]?.[0] || 0) : 0);
+    return sauterChapitre(Number(ds.chapSaut));
+  }
   if (ds.mini !== undefined) { if (audio.paused) audio.play(); else audio.pause(); return; }
   if (ds.vitesse !== undefined) return changerVitesse();
   if (ds.aller) return aller(ds.aller);
@@ -3738,6 +3823,7 @@ document.addEventListener("change", (ev) => {
   if (t.dataset.region !== undefined) return changer("feries", { region: t.value });
   if (t.dataset.nomVoix) return changer("nom_voix", { voix: t.dataset.nomVoix, nom: t.value });
   if (t.dataset.agendaNom) return changer("agenda_renommer", { id: t.dataset.agendaNom, nom: t.value });
+  if (t.dataset.formatJour) return changer("format_jour", { jour: t.dataset.formatJour, [t.dataset.formatChamp]: t.dataset.formatChamp === "ton" ? t.value : Number(t.value) });
   if (t.dataset.voixJour) {
     // Les deux voix du jour telles qu'affichées ; choisir celle de l'autre place les échange.
     const places = [...S.d.reglages.voix.jours[t.dataset.voixJour]], i = Number(t.dataset.place);

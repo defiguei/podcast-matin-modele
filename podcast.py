@@ -366,6 +366,21 @@ def jour_de_rattrapage(texte: str, maintenant: dt.datetime) -> dt.date | None:
     return jour
 
 
+def config_du_jour(config: dict, par_jour: Any, jour: dt.date) -> dict:
+    """Durée, ton et animateurs de l'épisode de ce jour de la semaine (durée et ton « selon le jour »,
+    voix selon le jour ou tirées au sort) : le bot les donne pour chaque jour (« par_jour »), ce qui
+    vaut aussi pour l'épisode d'un jour passé (rattrapage). Sans eux, la config reste telle quelle."""
+    reglage = par_jour.get(moteur.JOURS_CODES[jour.weekday()]) if isinstance(par_jour, dict) else None
+    if not isinstance(reglage, dict):
+        return config
+    config = dict(config)
+    config["format"] = {**(config.get("format") or {}),
+                        **{k: reglage[k] for k in ("duree_minutes", "ton") if reglage.get(k) is not None}}
+    if isinstance(reglage.get("animateurs"), list) and reglage["animateurs"]:
+        config["voix"] = {**(config.get("voix") or {}), "animateurs": reglage["animateurs"]}
+    return config
+
+
 def matin_du_jour(jour: dt.date, config_bot: dict, maintenant: dt.datetime) -> dt.datetime:
     """Le moment de l'épisode ce jour-là : son heure au planning, sinon l'heure habituelle de ce jour, sinon 7 h."""
     import horaire
@@ -2117,6 +2132,37 @@ def encoder_mp3(pcm: bytes, taux: int, debit_kbps: int) -> bytes:
     return bytes(encodeur.encode(pcm) + encodeur.flush())
 
 
+def _cadre_id3(nom: str, donnees: bytes) -> bytes:
+    return nom.encode("ascii") + len(donnees).to_bytes(4, "big") + b"\x00\x00" + donnees
+
+
+def _texte_id3(texte: str) -> bytes:
+    return b"\x01" + str(texte).encode("utf-16") + b"\x00\x00"     # UTF-16 avec BOM
+
+
+def etiquette_chapitres(chapitres: list[tuple[float, str]], duree_s: float, titre: str = "") -> bytes:
+    """Étiquette ID3v2.3 à mettre devant le MP3 : le titre et un chapitre (CHAP) par rubrique,
+    reliés par une table (CTOC). Les applis de podcasts (Apple Podcasts, AntennaPod, Pocket Casts…)
+    montrent alors les rubriques et permettent de passer de l'une à l'autre. Vide sans chapitres."""
+    cadres = [_cadre_id3("TIT2", _texte_id3(titre))] if titre else []
+    utiles = [(max(0.0, float(t)), str(nom)) for t, nom in chapitres or [] if str(nom).strip()]
+    if len(utiles) >= 2:
+        fin_ms = int(max(duree_s, utiles[-1][0] + 1) * 1000)
+        ids = [f"ch{i}".encode("ascii") for i in range(len(utiles))]
+        cadres.append(_cadre_id3("CTOC", b"toc\x00" + b"\x03" + bytes([len(ids)]) + b"".join(i + b"\x00" for i in ids)))
+        for i, (debut, nom) in enumerate(utiles):
+            fin = int(utiles[i + 1][0] * 1000) if i + 1 < len(utiles) else fin_ms
+            corps = (ids[i] + b"\x00" + int(debut * 1000).to_bytes(4, "big") + max(fin, int(debut * 1000)).to_bytes(4, "big")
+                     + b"\xff\xff\xff\xff" * 2 + _cadre_id3("TIT2", _texte_id3(nom)))
+            cadres.append(_cadre_id3("CHAP", corps))
+    if not cadres:
+        return b""
+    contenu = b"".join(cadres)
+    taille = len(contenu)
+    synchro = bytes([(taille >> 21) & 0x7F, (taille >> 14) & 0x7F, (taille >> 7) & 0x7F, taille & 0x7F])
+    return b"ID3\x03\x00\x00" + synchro + contenu
+
+
 def rubriques_pour_bot(script: dict, rubriques: list[tuple[str, str]] | None,
                        sources: list[tuple[str, str, str]]) -> dict[str, dict]:
     """Ce que chaque rubrique a dit dans l'épisode (texte) et les liens qu'elle a cités : le bot les garde
@@ -2661,6 +2707,8 @@ def main(arguments: list[str] | None = None) -> int:
             aujourd_hui = jour_passe.isoformat()
             definir_jour_passe(maintenant)
             journal(f"Rattrapage : épisode du {date_longue(jour_passe)}, préparé comme ce matin-là.")
+        if config_bot:
+            config_bot = config_du_jour(config_bot, (export or {}).get("par_jour"), dt.date.fromisoformat(aujourd_hui))
         if export and not export.get("secours") and reglages.get("modeles_rapides"):
             bot.evenement({"type": "modeles", "rapides": reglages["modeles_rapides"]})   # le bot suit la liste à jour
 
@@ -2710,6 +2758,7 @@ def main(arguments: list[str] | None = None) -> int:
         chapitres = calculer_chapitres(script, minutage, contenu.rubriques)
         mp3 = encoder_mp3(pcm, taux, effectifs["debit_mp3_kbps"])
         duree = round(len(pcm) / (2 * taux))
+        mp3 = etiquette_chapitres(chapitres, len(pcm) / (2 * taux) + 1.1, script["titre"]) + mp3
         journal(f"MP3 prêt : {duree // 60} min {duree % 60:02d} s, {len(mp3) / 1e6:.1f} Mo "
                 f"(vitesse {effectifs['vitesse_parole']}).")
 

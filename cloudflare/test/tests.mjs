@@ -1239,6 +1239,49 @@ await scenario("Application : voix (prénoms, voix utilisées, jours, tirage, un
   await app("supprimer", { id: r.id });
 });
 
+await scenario("Durée et ton selon le jour (comme les voix) : application, demande libre, gestes, GitHub", async () => {
+  await horloge("2026-10-20T08:00");   // un mardi
+  const avant = (await etat()).config;
+  await envoyerJson(`${BOT}/test/etat`, { config: { ...avant, format: { ...avant.format, duree_minutes: 5, ton: "naturel", mode: "fixe", jours: {} } } });
+  const exporte = async () => (await (await fetch(`${BOT}/api/config`, { headers: entetesApi })).json());
+  let r = await app("etat");
+  verifier(r.donnees.listes.modes_format.jours === "Selon le jour" && r.donnees.reglages.format.mode === "fixe", "mode « tous les jours pareil » par défaut", r.donnees.reglages.format);
+  // Un jour réglé en mode fixe ne change rien.
+  r = await app("format_jour", { jour: "mar", duree_minutes: 10 });
+  verifier(r.ok && (await exporte()).config.format.duree_minutes === 5, "mode fixe : la durée habituelle part vers GitHub", r.erreur);
+  r = await app("regler", { chemin: "format.mode", valeur: "jours" });
+  let x = await exporte();
+  verifier(r.ok && x.config.format.duree_minutes === 10 && x.config.format.ton === "naturel" && x.par_jour.mar.duree_minutes === 10 && x.par_jour.mer.duree_minutes === 5,
+    "selon le jour : mardi 10 min, les autres jours l'habitude (par_jour pour un rattrapage)", x.par_jour);
+  r = await app("format_jour", { jour: "sam", ton: "conteur" });
+  verifier(r.ok && r.message.includes("Samedi") && r.donnees.reglages.format.par_jour.sam.ton === "conteur" && r.donnees.reglages.format.par_jour.sam.duree_minutes === 5,
+    "samedi : ton conteur, durée habituelle", r.donnees.reglages.format.par_jour.sam);
+  verifier((await app("format_jour", { jour: "sam", duree_minutes: 30 })).ok === false && (await app("format_jour", { jour: "xyz", ton: "naturel" })).ok === false, "durée ou jour invalides refusés");
+  verifier(r.donnees.reglages.format.du_prochain && x.par_jour.sam.animateurs?.length, "durée du prochain épisode et animateurs de chaque jour", x.par_jour.sam);
+  // Revenir à l'habitude efface la valeur propre du jour.
+  r = await app("format_jour", { jour: "mar", duree_minutes: 5 });
+  verifier(r.ok && !(await etat()).config.format.jours.mar, "mardi revenu à l'habitude : rien de gardé à part", (await etat()).config.format.jours);
+  // Plus court / plus long : la durée du jour de cet épisode.
+  await app("format_jour", { jour: "mar", duree_minutes: 8 });
+  await deposer("2026-10/2026-10-20-071000.mp3", Buffer.from("OggS-faux"));
+  await evenement({ type: "episode", date: "2026-10-20", titre: "Mardi", ref: 71001, audio: "2026-10/2026-10-20-071000.mp3", sujets: [], chapitres: [], transcription: "", mode: "planifie", duree: 9 });
+  const ep = (await app("etat")).donnees.episodes.find((e) => e.titre === "Mardi");
+  r = await app("geste", { cle: ep.cle, geste: "court" });
+  let c = (await etat()).config;
+  verifier(r.ok && c.format.jours.mar.duree_minutes === 7 && c.format.duree_minutes === 5, "plus court : seulement le mardi", c.format);
+  // Par la demande libre : même fonction.
+  await gemini({ entendu: "", operations: [{ action: "format_jour", jours: ["weekend"], duree_minutes: 10, ton: "detendu" }], reponse: "" });
+  r = await app("parler", { texte: "le week-end, 10 minutes et plus détendu" });
+  c = (await etat()).config;
+  verifier(r.ok && c.format.jours.dim?.duree_minutes === 10 && c.format.jours.sam?.duree_minutes === 10, "demande libre : week-end à 10 min", { f: c.format, erreurs: r.erreurs });
+  await envoyerJson(`${BOT}/test/etat`, { config: { ...c, format: { ...c.format, mode: "fixe" } } });
+  await gemini({ entendu: "", operations: [{ action: "format_jour", jours: ["lun"], duree_minutes: 4 }], reponse: "" });
+  r = await app("parler", { texte: "le lundi, 4 minutes" });
+  c = (await etat()).config;
+  verifier(r.ok && c.format.mode === "jours" && c.format.jours.lun.duree_minutes === 4, "demande libre : passe en mode « selon le jour »", c.format);
+  await envoyerJson(`${BOT}/test/etat`, { config: { ...c, format: avant.format } });
+});
+
 await scenario("Rubriques : anciens formulaires « sources choisies par l'application », place, pause", async () => {
   let r = await app("rubrique", { formulaire: { titre: "Fête du prénom", consigne: "Dis-moi quels prénoms on fête aujourd'hui.", longueur: "phrase",
     periode: { type: "toujours" }, sources_auto: true, place: "ouverture" } });

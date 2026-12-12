@@ -925,8 +925,8 @@ verifier(any(x["url"] == "https://exemple.ch/1" for x in ev["sources"]), "source
 verifier(ev["sujets"] == ["Budget vaudois"] and ev["nombre_sujets"] == 1, "sujets à creuser")
 depots = [a for a in etat["appels"] if a[0] == "PUT"]
 verifier(len(depots) == 2 and re.fullmatch(r"2026-10/2026-10-15-\d{6}\.mp3", depots[0][2] or "") and depots[0][4] == "audio/mpeg"
-         and depots[0][3][:1] == b"\xff" and depots[1][2] == depots[0][2].replace(".mp3", ".jpg") and depots[1][3][:2] == b"\xff\xd8",
-         f"MP3 et pochette confiés au bot : {[d[2] for d in depots]}")
+         and depots[0][3][:3] == b"ID3" and depots[0][3].count(b"CHAP") == len(ev["chapitres"]) and depots[1][2] == depots[0][2].replace(".mp3", ".jpg") and depots[1][3][:2] == b"\xff\xd8",
+         f"MP3 (avec ses chapitres ID3) et pochette confiés au bot : {[d[2] for d in depots]}")
 verifier(ev["audio"] == depots[0][2] and ev["pochette"] == depots[1][2], "le bot sait où il les garde")
 gemini = [a[2] for a in etat["appels"] if a[0] == "POST" and "generativelanguage" in a[1]]
 planif = [g for g in gemini if "Tu prépares les règles" in g.get("system_instruction", "")]

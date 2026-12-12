@@ -15,7 +15,7 @@ import {
   regler, supprimerRegle, heureValide, dateOuNull, placerRubriqueApres,
   nettoyerListe, LONGUEUR_CONSIGNE, normaliserTexte, etatRegle, decrirePeriode, nomRubrique, jourDeSemaine,
   heureParlee, dateCourte, nettoyerPlanning, fluxActus, profilPays, MODELES_RUBRIQUES,
-  nomVoix, voixActive, trouverVoix, renommerVoix, activerVoix, choisirVoixJour,
+  nomVoix, voixActive, trouverVoix, renommerVoix, activerVoix, choisirVoixJour, choisirFormatJour,
   INFOS_SOURCES, sourcesAuto, sourcesUtilisables, nomSource, RENDUS, minutesPoint, formatRecherche, sourceConnue, RUBRIQUES_A_CHERCHER,
 } from "./config.js";
 import { formulaireNeuf, formulaireDepuisRegle, enregistrerRubrique, PERIODES } from "./miniapp.js";
@@ -27,7 +27,7 @@ export const ACTIONS = [
   "regler", "ajouter_liste", "retirer_liste", "horaire", "exception", "retirer_exception", "pause", "retirer_pause",
   "approfondir", "nouvelle_regle", "modifier_regle", "supprimer_regle", "pause_regle", "reactiver_regle",
   "deplacer_rubrique", "activer_rubrique", "desactiver_rubrique", "ajouter_source", "retirer_source",
-  "nommer_voix", "activer_voix", "desactiver_voix", "voix_jour",
+  "nommer_voix", "activer_voix", "desactiver_voix", "voix_jour", "format_jour",
   "nouvel_episode", "resultats", "assistant", "afficher", "annuler", "aucune",
 ];
 
@@ -47,7 +47,7 @@ const NOMS_ACTIONS = {
   nouvelle_regle: "Nouvelle rubrique", modifier_regle: "Rubrique", supprimer_regle: "Suppression",
   pause_regle: "Rubrique", reactiver_regle: "Rubrique", deplacer_rubrique: "Déroulé", activer_rubrique: "Déroulé",
   desactiver_rubrique: "Déroulé", ajouter_source: "Source", retirer_source: "Source",
-  nommer_voix: "Voix", activer_voix: "Voix", desactiver_voix: "Voix", voix_jour: "Animateurs du jour",
+  nommer_voix: "Voix", activer_voix: "Voix", desactiver_voix: "Voix", voix_jour: "Animateurs du jour", format_jour: "Durée et ton du jour",
 };
 
 export function schemaOperations() {
@@ -67,7 +67,9 @@ export function schemaOperations() {
             action: { type: "string", enum: ACTIONS },
             chemin: decrit({ type: "string", enum: Object.keys(REGLAGES) }, "Pour regler, ajouter_liste, retirer_liste."),
             valeur: decrit(texte, "Nouvelle valeur d'un réglage, élément d'une liste, sujet, source. Jamais une heure d'horaire ou d'exception."),
-            jours: decrit(listeTextes, "Pour horaire et voix_jour : codes des jours, ou [\"tous\"], [\"semaine\"], [\"weekend\"]."),
+            jours: decrit(listeTextes, "Pour horaire, voix_jour et format_jour : codes des jours, ou [\"tous\"], [\"semaine\"], [\"weekend\"]."),
+            duree_minutes: decrit({ type: "number" }, "Pour format_jour : durée de l'épisode ces jours-là, en minutes (2 à 12)."),
+            ton: decrit({ type: "string", enum: Object.keys(TONS) }, "Pour format_jour : ton de l'épisode ces jours-là."),
             heure: decrit(texte, "Pour horaire et exception, OBLIGATOIRE : HH:MM, ou \"aucun\" seulement si l'auditeur ne veut pas d'épisode."),
             date: texte, du: texte, au: texte,
             id: decrit(texte, "Rubrique (R3) ; pour nommer_voix, activer_voix, desactiver_voix : la voix ou son prénom."),
@@ -136,6 +138,7 @@ OPÉRATIONS (champ « action ») :
 - nommer_voix : donne un prénom à une voix (chaque voix est un animateur possible, appelé par ce prénom). id = la voix ou son prénom actuel ; valeur = le nouveau prénom (vide : elle reprend son nom de voix).
 - activer_voix / desactiver_voix : id = la voix ou son prénom. Une voix désactivée n'anime plus aucun épisode.
 - voix_jour : qui présente certains jours de la semaine (mode « selon le jour », chemin voix.mode = jours). jours = codes ; ids = une ou deux voix ou prénoms (vide : les animateurs habituels).
+- format_jour : durée et/ou ton de l'épisode certains jours de la semaine seulement (« 10 minutes le samedi », « plus léger le week-end » → ton) ; passe en mode « selon le jour » (format.mode = jours). jours = codes ; duree_minutes et/ou ton. Pour tous les jours à la fois, regler format.duree_minutes ou format.ton (les habituels, repris par les jours sans réglage propre).
 - ajouter_source : un média de plus pour les Actualités globales ; valeur = nom du média ou adresse de son flux RSS. retirer_source : les Actualités globales ne le lisent plus ; valeur = nom du flux (ils lisent : ${fluxActus(config).map((f) => f.nom).join(", ") || "rien"}).
 - nouvel_episode : REFAIT l'épisode du jour en entier. Seulement si l'auditeur demande explicitement un nouvel épisode ou de refaire son podcast du jour. ids = rubriques à traiter spécialement (facultatif).
 - resultats : relancer tout de suite la recherche d'une ou plusieurs rubriques existantes. ids, format = "ecrit" ou "audio".
@@ -473,6 +476,7 @@ export function garderPonctuel(config, operations) {
   return operations.flatMap((op) => {
     if (ponctuelle && (op.action === "nouvel_episode" || op.action === "resultats")) return [];
     if (ponctuelle && op.action === "regler" && op.chemin === "format.duree_minutes") return [];
+    if (ponctuelle && op.action === "format_jour" && op.duree_minutes != null && !op.ton) return [];
     if (op.action === "nouvel_episode" && op.ids?.length && op.ids.every((x) => ponctuelles.has(id(x)))) {
       return [{ action: "resultats", ids: op.ids, format: "audio" }];
     }
@@ -655,6 +659,14 @@ function appliquerUne(config, op, ctx) {
       if (!jours.length) throw new Error("jours non reconnus");
       const changements = jours.map((j) => choisirVoixJour(config.voix, j, op.ids || []));
       if (config.voix.mode !== "jours") { config.voix.mode = "jours"; changements.unshift("Animateurs : selon le jour"); }
+      return { changement: changements.join(" ; ") };
+    }
+    case "format_jour": {
+      const jours = joursDepuisTexte(op.jours || []);
+      if (!jours.length) throw new Error("jours non reconnus");
+      if (op.duree_minutes == null && !op.ton) throw new Error("quelle durée ou quel ton ?");
+      const changements = jours.map((j) => choisirFormatJour(config.format, j, { duree_minutes: op.duree_minutes, ton: op.ton }));
+      if (config.format.mode !== "jours") { config.format.mode = "jours"; changements.unshift("Durée et ton : selon le jour"); }
       return { changement: changements.join(" ; ") };
     }
     case "ajouter_source": {

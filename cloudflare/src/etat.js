@@ -8,7 +8,7 @@ import {
   nettoyerPlanning, prochainEpisode, modifierRegle, supprimerRegle,
   ajouterJours, dateCourte, heureParlee, nettoyerListe, VOIX_CONSEILLEES,
   NOMS_JOURS, heureValide,
-  VOIX, animateursDuJour, renommerVoix, activerVoix, choisirVoixJour, LONGUEUR_CONSIGNE, PAYS, profilPays, fluxActus, FERIES_CALCULES,
+  VOIX, animateursDuJour, renommerVoix, activerVoix, choisirVoixJour, choisirFormatJour, formatJourSemaine, formatDuJour, jourDeSemaine, LONGUEUR_CONSIGNE, PAYS, profilPays, fluxActus, FERIES_CALCULES,
   SOURCES, MAX_FLUX, MAX_SITES, RANGEMENT_SOURCES, RUBRIQUES_A_CHERCHER, nomRubrique, idCourt, normaliserTexte,
   SOURCES_INTEGREES, nommerAgendas, RUBRIQUES,
 } from "./config.js";
@@ -21,7 +21,7 @@ import { nomValide, objetDuNom, objetAudio } from "./audio.js";
 import { nouvellesClesVapid, abonnementValide, envoyerNotification } from "./notifications.js";
 import { donneesApp, episodeApp, enregistrerRubrique, nouvelOrdre, REGLAGES_APP, LISTES_APP, lienAudio, cleEpisode, nettoyerResultats, nettoyerChapitres, rangerResultats, nettoyerSources, telechargerFeries } from "./miniapp.js";
 
-export const VERSION = "2026-11-20.5";
+export const VERSION = "2026-12-12.1";
 const MAX_REFAITS = 6;
 const REMPLACEMENT_MS = 60 * 60 * 1000;   // « Remplacer par un neuf » : l'ancien n'est retiré que si le neuf arrive dans l'heure
 const MAX_RECHERCHES = 15;
@@ -33,6 +33,10 @@ const CONSERVATION_MOIS = 12; // audio, textes et archives : le mois en cours et
 
 // Nouveautés de cette version : annoncées par notification après la mise à jour.
 const NOUVEAUTES = [
+  "Lecteur : passe d'une rubrique à l'autre (Actu locale, Actualités, Agenda…) avec ⏮ ⏭ sous le lecteur, ⏭ dans le mini-lecteur, ou piste suivante / précédente sur l'écran verrouillé et le casque ; la rubrique en cours s'affiche.",
+  "Réglages › Durée et style : « Selon le jour » pour choisir la durée et le ton de chaque jour (10 min le samedi, conteur le dimanche…), aussi à la voix ; « Plus court / Plus long » sur un épisode ne change alors que son jour.",
+  "Appli de podcasts (flux privé) : les rubriques sont aussi des chapitres dans le fichier MP3, pour les sauter dans Apple Podcasts, AntennaPod ou Pocket Casts.",
+  "Rattrapage d'un jour passé : l'épisode reprend la durée, le ton et les voix de ce jour de la semaine.",
   "Mes déplacements : les sorties proposées ont maintenant leur lien dans les sources de l'épisode (rubrique « Déplacements · lieu »).",
   "Épisodes : touche une date vide du calendrier pour préparer l'épisode de ce jour-là (agenda et actus de ce jour, 30 jours en arrière au plus) ; un jour à venir s'ouvre dans le planning.",
   "Fiche d'un épisode : la flèche ramène au calendrier des épisodes, et « ··· » propose Remplacer, Supprimer ou Annuler ; un épisode d'un jour passé se refait pour son jour.",
@@ -1080,6 +1084,10 @@ export class Etat extends DurableObject {
           if (!JOURS.includes(demande.jour)) return refus("Jour inconnu.");
           libelle = choisirVoixJour(config.voix, demande.jour, demande.voix);
           break;
+        case "format_jour":
+          if (!JOURS.includes(demande.jour)) return refus("Jour inconnu.");
+          libelle = choisirFormatJour(config.format, demande.jour, { duree_minutes: demande.duree_minutes, ton: demande.ton });
+          break;
         case "feries": {
           libelle = regler(config, "planning.feries_region", demande.region);
           if (!FERIES_CALCULES.includes(config.planning.feries_region)) {
@@ -1505,8 +1513,15 @@ export class Etat extends DurableObject {
             const i = VITESSES.indexOf(config.voix.vitesse) + sens;
             return regler(config, "voix.vitesse", VITESSES[Math.max(0, Math.min(VITESSES.length - 1, i))]);
           };
-          if (geste === "court") libelle = regler(config, "format.duree_minutes", Math.max(2, config.format.duree_minutes - 1));
-          else if (geste === "long") libelle = regler(config, "format.duree_minutes", Math.min(12, config.format.duree_minutes + 1));
+          // Plus court / plus long : en mode « selon le jour », la durée du jour de cet épisode.
+          const duree = (sens) => {
+            if (config.format.mode !== "jours") return regler(config, "format.duree_minutes", Math.max(2, Math.min(12, config.format.duree_minutes + sens)));
+            const jour = jourDeSemaine(episode.date);
+            const actuelle = formatJourSemaine(config.format, jour).duree_minutes;
+            return choisirFormatJour(config.format, jour, { duree_minutes: Math.max(2, Math.min(12, actuelle + sens)) });
+          };
+          if (geste === "court") libelle = duree(-1);
+          else if (geste === "long") libelle = duree(1);
           else if (geste === "lent") libelle = vitesse(-1);
           else if (geste === "vite") libelle = vitesse(1);
           else if (/^cr[1-5]$/.test(geste)) {
@@ -1710,10 +1725,17 @@ export class Etat extends DurableObject {
     const ctx = this.contexte();
     const config = await this.lireConfig();
     const etat = await this.lireEtat();
-    // GitHub reçoit les animateurs du jour (selon le jour, tirage, une seule voix).
+    // GitHub reçoit les animateurs, la durée et le ton du jour (selon le jour, tirage, une seule voix),
+    // et ceux de chaque jour de la semaine (par_jour) pour l'épisode d'un jour passé (rattrapage).
+    const parJour = {};
+    for (let i = 0; i < 7; i++) {
+      const date = ajouterJours(ctx.aujourdHui, -i), jour = jourDeSemaine(date);
+      parJour[jour] = { ...formatJourSemaine(config.format, jour), animateurs: animateursDuJour(config, date) };
+    }
+    config.format = { ...config.format, ...formatDuJour(config, ctx.aujourdHui) };
     config.voix = { ...config.voix, animateurs: animateursDuJour(config, ctx.aujourdHui) };
     return {
-      format: "bot-v2", version: VERSION, config, aujourdhui: ctx.aujourdHui,
+      format: "bot-v2", version: VERSION, config, aujourdhui: ctx.aujourdHui, par_jour: parJour,
       heure_prevue_aujourdhui: heurePrevue(config.planning, ctx.aujourdHui),
       prochain: prochainEpisode(config.planning, ctx.maintenant),
       flux_defaut: profilPays(config).flux,
