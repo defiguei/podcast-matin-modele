@@ -549,9 +549,11 @@ if shutil.which("ffprobe"):
     infos = json.loads(sonde.stdout)
     verifier(infos["streams"][0]["codec_name"] == "mp3" and infos["streams"][0]["channels"] == 1, "MP3 mono valide")
     verifier(abs(float(infos["format"]["duration"]) - int(episode["duree"])) < 3, "durée annoncée ≈ durée réelle")
-else:   # sans ffmpeg (machine de test GitHub) : en-tête MPEG et durée d'après le débit (64 kbit/s)
-    verifier(mp3[0] == 0xFF and (mp3[1] & 0xE0) == 0xE0 and (mp3[3] >> 6) == 3, "MP3 valide (en-tête MPEG, mono)")
-    verifier(abs(len(mp3) * 8 / 64000 - int(episode["duree"])) < 3, "durée annoncée ≈ durée réelle")
+else:   # sans ffmpeg (machine de test GitHub) : en-tête MPEG après l'étiquette ID3 (chapitres), durée d'après le débit (64 kbit/s)
+    _debut = 10 + ((mp3[6] << 21) | (mp3[7] << 14) | (mp3[8] << 7) | mp3[9]) if mp3[:3] == b"ID3" else 0
+    _son = mp3[_debut:]
+    verifier(_son[0] == 0xFF and (_son[1] & 0xE0) == 0xE0 and (_son[3] >> 6) == 3, "MP3 valide (étiquette ID3 puis en-tête MPEG, mono)")
+    verifier(abs(len(_son) * 8 / 64000 - int(episode["duree"])) < 3, "durée annoncée ≈ durée réelle")
 mem = memoire()
 verifier(mem["dernier_episode"] == {"date": "2026-10-12", "titre": "Budget, neige et yoga", "envoye_le": "2026-10-12T05:46",
                                     "sujets": ["Agenda du jour", "Budget 2027", "Premières neiges"],
