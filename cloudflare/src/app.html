@@ -275,6 +275,8 @@ input.avance { width: 100%; accent-color: var(--aube); margin: 0; height: 24px; 
 .chapitres button { display: flex; gap: 12px; padding: 10px 0; border: 0; border-top: 1px solid var(--trait); background: none; color: var(--texte); font-size: 14px; text-align: left; width: 100%; }
 .chapitres button span:first-child { color: var(--aube); font-variant-numeric: tabular-nums; width: 42px; flex: none; }
 .chapitres button.encours { color: var(--aube); font-weight: 600; }
+.chapitres button.sujet { padding: 7px 0 7px 22px; font-size: 13px; color: var(--doux-2); border-top: 0; }
+.chapitres button.sujet.encours { color: var(--aube); }
 #mini { position: fixed; left: 10px; right: 10px; bottom: calc(76px + var(--bas)); max-width: 540px; margin: 0 auto; background: var(--carte-2); border-radius: 16px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 10px; z-index: 6; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 #mini .t { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; color: var(--texte); text-align: left; min-height: 40px; }
 #mini .barre-mini { position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px; background: var(--trait-2); border-radius: 2px; overflow: hidden; }
@@ -452,7 +454,7 @@ select.compacte { appearance: none; background-image: url("data:image/svg+xml,%3
   <button type="button" id="mini-titre" class="t"></button>
   <button type="button" class="vitesse petite" data-vitesse aria-label="Vitesse de lecture"></button>
   <button type="button" class="lire petit" data-mini aria-label="Lecture"></button>
-  <button type="button" class="saut-chap cache" data-chap-saut="1" aria-label="Rubrique suivante"></button>
+  <button type="button" class="saut-chap cache" data-chap-saut="1" aria-label="Chapitre suivant"></button>
   <div class="barre-mini" aria-hidden="true"><i></i></div>
 </div>
 <nav class="onglets-bas cache" id="nav" aria-label="Navigation"></nav>
@@ -1004,13 +1006,24 @@ function chapitreEnCours(ep, position) {
   (ep?.chapitres || []).forEach(([t], k) => { if (position + 0.5 >= Number(t)) i = k; });
   return i;
 }
+// Nom d'un chapitre : « Rubrique · sujet » pour un sujet d'une rubrique qui en traite plusieurs.
+function nomChapitre(ep, i) {
+  const ch = ep?.chapitres || [];
+  if (!ch[i]) return "";
+  if (ch[i][2] !== 1) return ch[i][1];
+  let j = i;
+  while (j > 0 && ch[j][2] === 1) j--;
+  return ch[j][2] === 1 ? ch[i][1] : `${ch[j][1]} · ${ch[i][1]}`;
+}
 function sauterChapitre(sens) {
   const ep = L.ep, ch = ep?.chapitres || [];
   if (!ep || ch.length < 2) return;
   const position = positionActuelle(), i = Math.max(0, chapitreEnCours(ep, position));
   // En arrière : d'abord le début de la rubrique en cours (comme une piste), puis la précédente.
-  const cible = sens > 0 ? i + 1 : position - Number(ch[i][0]) > 3 ? i : i - 1;
-  if (cible >= ch.length) return annoncer("C'est la dernière rubrique de l'épisode.");
+  let cible = sens > 0 ? i + 1 : position - Number(ch[i][0]) > 3 ? i : i - 1;
+  // Une rubrique et son premier sujet commencent au même instant : on passe au chapitre d'avant.
+  while (sens < 0 && cible > 0 && cible < i && Number(ch[cible][0]) >= Number(ch[i][0]) - 0.5) cible--;
+  if (cible >= ch.length) return annoncer("C'est le dernier chapitre de l'épisode.");
   vibrer("choix");
   jouer(ep, Number(ch[Math.max(0, cible)][0]));
 }
@@ -1021,7 +1034,7 @@ function annoncerChapitre(ep, i) {
   const ch = ep.chapitres || [];
   try {
     navigator.mediaSession.metadata = new MediaMetadata({ title: ep.titre, album: "Podcast Matin",
-      artist: i >= 0 && ch.length > 1 ? ch[i][1] : (S.d.animateurs || []).join(" & ") });
+      artist: i >= 0 && ch.length > 1 ? nomChapitre(ep, i) : (S.d.animateurs || []).join(" & ") });
   } catch (e) { /* navigateur sans MediaMetadata */ }
 }
 
@@ -1045,10 +1058,10 @@ function vueLecteur(ep) {
       ${boutonVitesse()}
     </div>
     ${sauts ? `<div class="sauts">
-      <button type="button" class="saut-chap" data-chap-saut="-1" data-chap-ep="${h(ep.cle)}" aria-label="Rubrique précédente" ${!actif || position < 1 ? "disabled" : ""}>${CHAP_PRECEDENT}</button>
-      <span class="nom-chap" data-chap-nom="${h(ep.cle)}">${h(ep.chapitres[Math.max(0, chapitreEnCours(ep, position))][1])}</span>
-      <button type="button" class="saut-chap" data-chap-saut="1" data-chap-ep="${h(ep.cle)}" aria-label="Rubrique suivante">${CHAP_SUIVANT}</button></div>` : ""}
-    ${ep.chapitres.length ? `<div class="chapitres">${ep.chapitres.map(([t, titre], i) => `<button type="button" data-chapitre="${h(ep.cle)}" data-t="${t}" data-i="${i}">
+      <button type="button" class="saut-chap" data-chap-saut="-1" data-chap-ep="${h(ep.cle)}" aria-label="Chapitre précédent" ${!actif || position < 1 ? "disabled" : ""}>${CHAP_PRECEDENT}</button>
+      <span class="nom-chap" data-chap-nom="${h(ep.cle)}">${h(nomChapitre(ep, Math.max(0, chapitreEnCours(ep, position))))}</span>
+      <button type="button" class="saut-chap" data-chap-saut="1" data-chap-ep="${h(ep.cle)}" aria-label="Chapitre suivant">${CHAP_SUIVANT}</button></div>` : ""}
+    ${ep.chapitres.length ? `<div class="chapitres">${ep.chapitres.map(([t, titre, niveau], i) => `<button type="button" class="${niveau === 1 ? "sujet" : ""}" data-chapitre="${h(ep.cle)}" data-t="${t}" data-i="${i}">
       <span>${minSec(t)}</span><span>${h(titre)}</span></button>`).join("")}</div>` : ""}
   </div>`;
 }
@@ -1073,11 +1086,16 @@ function majLecteur() {
     const debut = Number(b.dataset.t), suivant = tous[i + 1] ? Number(tous[i + 1].dataset.t) : Infinity;
     b.classList.toggle("encours", position >= debut && position < suivant && (position > 0 || !audio.paused));
   });
+  // Pendant un sujet, sa rubrique reste allumée.
+  const sujetEnCours = document.querySelector(`[data-chapitre="${CSS.escape(ep.cle)}"].sujet.encours`);
+  let parent = sujetEnCours?.previousElementSibling;
+  while (parent && parent.classList.contains("sujet")) parent = parent.previousElementSibling;
+  if (parent) parent.classList.add("encours");
   const ch = ep.chapitres || [], iChap = chapitreEnCours(ep, position);
   document.querySelectorAll(`[data-chap-ep="${CSS.escape(ep.cle)}"]`).forEach((b) => {
     b.disabled = b.dataset.chapSaut === "1" ? iChap >= ch.length - 1 : position < 1;
   });
-  document.querySelectorAll(`[data-chap-nom="${CSS.escape(ep.cle)}"]`).forEach((n) => { n.textContent = ch[Math.max(0, iChap)]?.[1] || ""; });
+  document.querySelectorAll(`[data-chap-nom="${CSS.escape(ep.cle)}"]`).forEach((n) => { n.textContent = nomChapitre(ep, Math.max(0, iChap)); });
   const sautMini = miniEl.querySelector("[data-chap-saut]");
   sautMini.innerHTML = CHAP_SUIVANT;
   sautMini.classList.toggle("cache", ch.length < 2 || iChap >= ch.length - 1);
@@ -1085,7 +1103,7 @@ function majLecteur() {
   // Mini-lecteur en bas, sauf sur l'écran qui montre déjà ce lecteur.
   const visible = document.querySelector(`[data-lecteur="${CSS.escape(ep.cle)}"]`);
   miniEl.classList.toggle("cache", Boolean(visible) || S.ecran === "fiche");
-  miniEl.querySelector(".t").textContent = iChap >= 0 && ch.length > 1 ? `${ch[iChap][1]} · ${ep.titre}` : ep.titre;
+  miniEl.querySelector(".t").textContent = iChap >= 0 && ch.length > 1 ? `${nomChapitre(ep, iChap)} · ${ep.titre}` : ep.titre;
   miniEl.querySelector(".barre-mini i").style.width = `${total ? (100 * position) / total : 0}%`;
   const b = miniEl.querySelector("[data-mini]");
   b.innerHTML = audio.paused ? LECTURE : PAUSE;

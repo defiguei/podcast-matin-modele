@@ -186,7 +186,7 @@ def point_podcast(regle: dict, collecte: moteur.Collecte, effectifs: dict, cle_g
     chapitres: list[tuple[float, str]] = []
     if len(cles) > 1:
         vus: set[str] = set()
-        for instant, titre in p.calculer_chapitres(script, minutage, list(zip(cles, sujets))):
+        for instant, titre, *_ in p.calculer_chapitres(script, minutage, list(zip(cles, sujets))):
             if titre not in vus:
                 vus.add(titre)
                 chapitres.append((instant, titre))

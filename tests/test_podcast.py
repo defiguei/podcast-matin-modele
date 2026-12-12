@@ -1591,6 +1591,27 @@ verifier(((_taille[0] << 21) | (_taille[1] << 14) | (_taille[2] << 7) | _taille[
          "étiquette ID3 : taille « synchsafe » exacte")
 verifier(podcast.etiquette_chapitres([(0, "Seul")], 30, "") == b"" and podcast.etiquette_chapitres([(0, "Seul")], 30, "T").count(b"CHAP") == 0,
          "un seul chapitre : pas de table de chapitres")
+# Sujets d'une rubrique en chapitres : Actualités en a trois, la météo un seul (pas de sous-chapitre).
+_brut = {"titre": "Mardi", "repliques": [
+    {"animateur": "Léa", "texte": "Bonjour !", "rubrique": "ouverture"},
+    {"animateur": "Hugo", "texte": "Le budget vaudois est adopté.", "rubrique": "actualites", "sujet": "Budget vaudois adopté"},
+    {"animateur": "Hugo", "texte": "Après trois jours de débat.", "rubrique": "actualites", "sujet": "Budget vaudois adopté"},
+    {"animateur": "Léa", "texte": "Et la neige arrive.", "rubrique": "actualites", "sujet": "« Premières neiges »"},
+    {"animateur": "Hugo", "texte": "Enfin, un record au CERN.", "rubrique": "actualites", "sujet": "Record au CERN"},
+    {"animateur": "Léa", "texte": "Côté météo, du soleil.", "rubrique": "meteo", "sujet": "Soleil"},
+    {"animateur": "Hugo", "texte": "Bonne journée !", "rubrique": "cloture"}]}
+_net = podcast.nettoyer_script(_brut, ["Léa", "Hugo"], ["ouverture", "actualites", "meteo", "cloture"])
+verifier(len(_net["repliques"]) == 7 - 1 and _net["repliques"][1]["sujet"] == "Budget vaudois adopté" and _net["repliques"][2]["sujet"] == "Premières neiges",
+         f"script : chaque réplique garde son sujet, deux répliques du même sujet fusionnées ({[r.get('sujet') for r in _net['repliques']]})")
+_ch = podcast.calculer_chapitres(_net, [0.3, 5, 20, 35, 50, 60], [("ouverture", "Ouverture"), ("actualites", "Actualités"), ("meteo", "Météo"), ("cloture", "Clôture")])
+verifier(_ch == [(0.0, "Ouverture"), (5, "Actualités"), (5, "Budget vaudois adopté", 1), (20, "Premières neiges", 1), (35, "Record au CERN", 1),
+                 (50, "Météo"), (60, "Clôture")], f"chapitres : les sujets des Actualités sous leur rubrique, pas de sous-chapitre pour un seul sujet ({_ch})")
+_plat = podcast.chapitres_a_plat(_ch)
+verifier(_plat == [(0.0, "Ouverture"), (5, "Actualités · Budget vaudois adopté"), (20, "Actualités · Premières neiges"),
+                   (35, "Actualités · Record au CERN"), (50, "Météo"), (60, "Clôture")], f"chapitres à plat pour le MP3 et les applis ({_plat})")
+verifier("sujet" in podcast.schema_script(["Léa"], ["actualites"])["properties"]["repliques"]["items"]["properties"],
+         "le schéma demande le sujet de chaque réplique")
+
 # Durée, ton et animateurs selon le jour : ceux du jour de l'épisode (rattrapage compris).
 _cfg = {"format": {"duree_minutes": 5, "ton": "naturel", "mode": "jours"}, "voix": {"animateurs": [{"nom": "Léa", "voix": "Aoede"}]}}
 _par = {"sam": {"duree_minutes": 10, "ton": "conteur", "animateurs": [{"nom": "Iris", "voix": "Kore"}, {"nom": "Hugo", "voix": "Puck"}]}}

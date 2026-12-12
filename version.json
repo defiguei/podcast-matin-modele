@@ -1,8 +1,9 @@
 {
-  "version": "2026-12-12.1",
+  "version": "2026-12-12.2",
   "date": "2026-12-12",
-  "titre": "Rubriques à sauter, durée et ton selon le jour",
+  "titre": "Chaque sujet en chapitre, durée et ton selon le jour",
   "nouveautes": [
+    "Chapitres : dans une rubrique qui traite plusieurs sujets (Actualités, Actu locale…), chaque sujet a son chapitre, listé sous la rubrique ; touche-le pour y aller, ou passe au suivant avec ⏭ (aussi dans ton appli de podcasts).",
     "Lecteur : passe d'une rubrique à l'autre (Actu locale, Actualités, Agenda…) avec ⏮ ⏭ sous le lecteur, ⏭ dans le mini-lecteur, ou piste suivante / précédente sur l'écran verrouillé et le casque ; la rubrique en cours s'affiche.",
     "Réglages › Durée et style : « Selon le jour » pour choisir la durée et le ton de chaque jour (10 min le samedi, conteur le dimanche…), aussi à la voix ; « Plus court / Plus long » sur un épisode ne change alors que son jour.",
     "Appli de podcasts (flux privé) : les rubriques sont aussi des chapitres dans le fichier MP3, pour les sauter dans Apple Podcasts, AntennaPod ou Pocket Casts.",

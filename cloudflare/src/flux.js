@@ -33,7 +33,7 @@ export function fluxRss({ episodes, base, titre, auteur, langue = "fr" }) {
   const image = derniere ? `${base}/${cleFlux(derniere)}.jpg` : "";
   const items = avecAudio.map((ep) => {
     const cle = cleFlux(ep);
-    const chapitres = (ep.chapitres || []).map(([t, nom]) => `${duree(t)} ${nom}`).join("\n");
+    const chapitres = chapitresAPlat(ep.chapitres).map(([t, nom]) => `${duree(t)} ${nom}`).join("\n");
     const sources = (ep.sources || []).map((s) => `<li><a href="${xml(s.url)}">${xml(s.titre || s.url)}</a></li>`).join("");
     const description = [ep.sujets?.length ? `Au programme : ${ep.sujets.join(" · ")}.` : "", chapitres].filter(Boolean).join("\n\n");
     return `    <item>
@@ -67,8 +67,22 @@ ${items}
 `;
 }
 
+// Une seule liste pour les applis de podcasts (comme chapitres_a_plat de podcast.py) : un sujet s'appelle
+// « Rubrique · sujet », et une rubrique dont le premier sujet commence avec elle disparaît derrière lui.
+export function chapitresAPlat(chapitres) {
+  const liste = Array.isArray(chapitres) ? chapitres : [], plats = [];
+  let rubrique = "";
+  liste.forEach(([t, titre, niveau], i) => {
+    if (niveau === 1) return plats.push([t, rubrique ? `${rubrique} · ${titre}` : titre]);
+    rubrique = titre;
+    const suivant = liste[i + 1];
+    if (!(suivant && suivant[2] === 1 && Number(suivant[0]) - Number(t) < 1)) plats.push([t, titre]);
+  });
+  return plats;
+}
+
 export function chapitresJson(ep) {
-  return { version: "1.2.0", chapters: (ep.chapitres || []).map(([t, nom]) => ({ startTime: Math.max(0, Number(t) || 0), title: String(nom || "") })) };
+  return { version: "1.2.0", chapters: chapitresAPlat(ep.chapitres).map(([t, nom]) => ({ startTime: Math.max(0, Number(t) || 0), title: String(nom || "") })) };
 }
 
 export function jetonValide(jeton) {

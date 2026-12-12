@@ -174,7 +174,7 @@ export function cleEpisode(episode) {
 export function episodeApp(ep, liens) {
   return {
     cle: cleEpisode(ep), date: ep.date, texte: dateCourte(ep.date), titre: ep.titre || "Épisode", duree: ep.duree || null,
-    chapitres: (ep.chapitres || []).slice(0, 20), sujets: (ep.sujets || []).slice(0, 5),
+    chapitres: (ep.chapitres || []).slice(0, 40), sujets: (ep.sujets || []).slice(0, 5),
     coches: ep.coches || [], audio: liens.episodes[cleEpisode(ep)] || null, texte_dispo: Boolean(ep.transcription || ep.texte),
     image: (liens.pochettes || {})[cleEpisode(ep)] || null,
     sources: ep.sources || [],
@@ -218,7 +218,7 @@ export function donneesApp(config, etat, ctx, version, liens = { episodes: {}, v
     agenda_apercu: (etat.agenda_apercu || []).filter((ev) => !config.agenda.exclus.includes(ev.agenda)),
     agenda_lu: etat.agendas_vus || null,
     dernier: dernier ? { date: dernier.date, texte: dateCourte(dernier.date), titre: dernier.titre,
-                         chapitres: (dernier.chapitres || []).slice(0, 20), duree: dernier.duree || null } : null,
+                         chapitres: (dernier.chapitres || []).slice(0, 40), duree: dernier.duree || null } : null,
     episodes: [...(etat.episodes || [])].reverse().map((ep) => episodeApp(ep, liens)),
     // Mois plus anciens, gardés dans l'archive (un an) : chargés à la demande.
     mois_archives: etat.archives || [],
@@ -448,10 +448,11 @@ export function nettoyerResultats(resultats) {
   })).filter((r) => r.idees.length || r.sources.length || r.intro);
 }
 
-// Les chapitres d'un podcast de recherche : [[secondes, titre]], dans l'ordre, au plus 12.
+// Les chapitres d'un épisode ou d'un podcast de recherche : [[secondes, titre]] dans l'ordre, au plus 40 ;
+// un sujet d'une rubrique qui en traite plusieurs porte un 1 en troisième place : [secondes, sujet, 1].
 export function nettoyerChapitres(chapitres) {
-  return (Array.isArray(chapitres) ? chapitres : []).slice(0, 12)
-    .map((c) => [Math.max(0, Math.round(Number(c?.[0]) || 0)), String(c?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 60)])
+  return (Array.isArray(chapitres) ? chapitres : []).slice(0, 40)
+    .map((c) => [Math.max(0, Math.round(Number(c?.[0]) || 0)), String(c?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 60), ...(c?.[2] === 1 ? [1] : [])])
     .filter(([, titre]) => titre);
 }
 

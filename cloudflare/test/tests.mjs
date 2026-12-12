@@ -1282,6 +1282,19 @@ await scenario("Durée et ton selon le jour (comme les voix) : application, dema
   await envoyerJson(`${BOT}/test/etat`, { config: { ...c, format: avant.format } });
 });
 
+await scenario("Sujets d'une rubrique en chapitres : application et applis de podcasts", async () => {
+  await horloge("2026-10-21T10:00");
+  await deposer("2026-10/2026-10-21-071000.mp3", Buffer.from("OggS-faux"));
+  await evenement({ type: "episode", date: "2026-10-21", titre: "Mercredi chapitré", ref: 71002, audio: "2026-10/2026-10-21-071000.mp3", sujets: [], transcription: "", mode: "planifie", duree: 90,
+    chapitres: [[0, "Ouverture"], [5, "Actualités"], [5, "Budget vaudois", 1], [20, "Premières neiges", 1], [50, "Météo"], [60, "Mauvais", 7]] });
+  const ep = (await app("etat")).donnees.episodes.find((e) => e.titre === "Mercredi chapitré");
+  verifier(JSON.stringify(ep?.chapitres) === JSON.stringify([[0, "Ouverture"], [5, "Actualités"], [5, "Budget vaudois", 1], [20, "Premières neiges", 1], [50, "Météo"], [60, "Mauvais"]]),
+    "l'application reçoit les sujets sous leur rubrique", ep?.chapitres);
+  const { chapitresAPlat } = await import("../src/flux.js");
+  verifier(JSON.stringify(chapitresAPlat(ep.chapitres).map(([t, n]) => n)) === JSON.stringify(["Ouverture", "Actualités · Budget vaudois", "Actualités · Premières neiges", "Météo", "Mauvais"]),
+    "applis de podcasts : une seule liste, « Rubrique · sujet »", chapitresAPlat(ep.chapitres));
+});
+
 await scenario("Rubriques : anciens formulaires « sources choisies par l'application », place, pause", async () => {
   let r = await app("rubrique", { formulaire: { titre: "Fête du prénom", consigne: "Dis-moi quels prénoms on fête aujourd'hui.", longueur: "phrase",
     periode: { type: "toujours" }, sources_auto: true, place: "ouverture" } });

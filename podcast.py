@@ -1740,7 +1740,7 @@ Style et règles :
 - {"Pas de réaction entre barres verticales : il n'y a qu'une voix." if seul else f"{MAX_REACTIONS - 1} fois au maximum, tu peux glisser une très courte réaction de l'autre animateur entre barres verticales au milieu d'une réplique, par exemple : « Et le budget a été adopté hier soir |ah enfin| après trois jours de débat. »"}
 - Longueur : entre {mots} et {round(mots * 1.1)} mots au total, pour durer {minutes:g} minutes à l'oral, en {round(minutes * 6)} à {round(minutes * 10)} répliques. C'est important : n'écris pas moins de {mots} mots ; développe plutôt les sujets. La clôture reste courte quoi qu'il arrive : ne rallonge jamais les au revoir pour atteindre la longueur.{preferences}
 
-Remplis aussi « titre » (court, accrocheur, sans date), « sujets » (les sujets d'actualité traités, dans l'ordre, en quelques mots chacun), « sources » (les numéros des articles dont l'épisode parle) et, pour chaque réplique, « rubrique » : la clé de la rubrique du déroulé à laquelle elle appartient, parmi {", ".join(cles)}."""
+Remplis aussi « titre » (court, accrocheur, sans date), « sujets » (les sujets d'actualité traités, dans l'ordre, en quelques mots chacun), « sources » (les numéros des articles dont l'épisode parle) et, pour chaque réplique, « rubrique » : la clé de la rubrique du déroulé à laquelle elle appartient, parmi {", ".join(cles)}. Quand une rubrique enchaîne plusieurs sujets (plusieurs actualités, par exemple), donne aussi à chacune de ses répliques un « sujet » de deux à cinq mots (ex. « Budget vaudois adopté »), le même tant qu'on parle de ce sujet : l'auditeur s'en sert comme chapitres pour passer un sujet. Un sujet après l'autre, sans revenir en arrière. Laisse « sujet » vide dans une rubrique d'un seul sujet."""
 
 
 def demande_du_jour(reglages: dict, maintenant: dt.datetime, agenda: str,
@@ -1763,6 +1763,10 @@ def schema_script(noms: list[str], rubriques: list[str] | None = None) -> dict:
     if rubriques:
         proprietes["rubrique"] = {"type": "string", "enum": rubriques,
                                   "description": "Rubrique du déroulé à laquelle appartient la réplique."}
+        proprietes["sujet"] = {"type": "string",
+                               "description": "Dans une rubrique qui traite plusieurs sujets (actualités, actu locale…) : "
+                                              "le sujet dont parle la réplique, en deux à cinq mots, identique pour toutes "
+                                              "les répliques de ce sujet. Vide pour une rubrique d'un seul sujet."}
         requis.append("rubrique")
     return {
         "type": "object",
@@ -1888,12 +1892,16 @@ def nettoyer_script(script: dict, noms: list[str], rubriques: list[str] | None =
         if rubriques is not None:
             if rubrique not in rubriques:
                 rubrique = repliques[-1]["rubrique"] if repliques else rubriques[0] if rubriques else ""
-        if repliques and repliques[-1]["animateur"] == nom and repliques[-1].get("rubrique", "") == rubrique:
+        sujet = tronquer(re.sub(r"\s+", " ", str(brute.get("sujet") or "")).strip(" .«»\"'"), 50) if rubriques is not None else ""
+        if (repliques and repliques[-1]["animateur"] == nom and repliques[-1].get("rubrique", "") == rubrique
+                and repliques[-1].get("sujet", "") == sujet):
             repliques[-1]["texte"] += " " + texte          # deux répliques d'affilée
         else:
             replique = {"animateur": nom, "texte": texte}
             if rubriques is not None:
                 replique["rubrique"] = rubrique
+                if sujet:
+                    replique["sujet"] = sujet
             repliques.append(replique)
     if rubriques is not None and "cloture" in rubriques:
         repliques = raccourcir_cloture(repliques)
@@ -2102,19 +2110,48 @@ def synthetiser(script: dict, effectifs: dict, cle: str,
 
 
 def calculer_chapitres(script: dict, minutage: list[float],
-                       rubriques: list[tuple[str, str]] | None) -> list[tuple[float, str]]:
-    """Début de chaque rubrique dans l'épisode : [(secondes, titre)]."""
+                       rubriques: list[tuple[str, str]] | None) -> list[tuple]:
+    """Début de chaque rubrique dans l'épisode : [(secondes, titre)] ; dans une rubrique qui traite
+    plusieurs sujets (champ « sujet » des répliques), chacun en plus : (secondes, sujet, 1), juste après
+    sa rubrique. Une rubrique d'un seul sujet n'a pas de sous-chapitre."""
     if not rubriques or len(minutage) != len(script["repliques"]):
         return []
     titres = dict(rubriques)
-    chapitres: list[tuple[float, str]] = []
+    blocs: list[list] = []                 # [rubrique (instant, titre), [(instant, sujet), …]]
     precedente = None
     for replique, instant in zip(script["repliques"], minutage):
         rubrique = replique.get("rubrique")
         if rubrique and rubrique != precedente and rubrique in titres:
-            chapitres.append((0.0 if not chapitres else instant, titres[rubrique]))
+            blocs.append([(0.0 if not blocs else instant, titres[rubrique]), []])
             precedente = rubrique
+        sujet = str(replique.get("sujet") or "").strip()
+        if blocs and sujet and rubrique == precedente:
+            sujets = blocs[-1][1]
+            if not sujets or sans_accents(sujets[-1][1]).lower() != sans_accents(sujet).lower():
+                sujets.append((max(instant, blocs[-1][0][0]), sujet))
+    chapitres: list[tuple] = []
+    for debut, sujets in blocs:
+        chapitres.append(debut)
+        if len({sans_accents(t).lower() for _, t in sujets}) >= 2:
+            chapitres.extend((t, titre, 1) for t, titre in sujets)
     return chapitres
+
+
+def chapitres_a_plat(chapitres: list[tuple]) -> list[tuple[float, str]]:
+    """Chapitres d'une seule liste, pour le MP3 et les applis de podcasts : un sujet s'appelle
+    « Rubrique · sujet », et une rubrique dont le premier sujet commence avec elle disparaît derrière lui."""
+    plats: list[tuple[float, str]] = []
+    rubrique = ""
+    for i, (t, titre, *niveau) in enumerate(chapitres):
+        if niveau and niveau[0]:
+            plats.append((t, f"{rubrique} · {titre}" if rubrique else titre))
+            continue
+        rubrique = titre
+        suivant = chapitres[i + 1] if i + 1 < len(chapitres) else None
+        if suivant and len(suivant) > 2 and suivant[2] and suivant[0] - t < 1:
+            continue
+        plats.append((t, titre))
+    return plats
 
 
 def minute_seconde(secondes: float) -> str:
@@ -2758,7 +2795,7 @@ def main(arguments: list[str] | None = None) -> int:
         chapitres = calculer_chapitres(script, minutage, contenu.rubriques)
         mp3 = encoder_mp3(pcm, taux, effectifs["debit_mp3_kbps"])
         duree = round(len(pcm) / (2 * taux))
-        mp3 = etiquette_chapitres(chapitres, len(pcm) / (2 * taux) + 1.1, script["titre"]) + mp3
+        mp3 = etiquette_chapitres(chapitres_a_plat(chapitres), len(pcm) / (2 * taux) + 1.1, script["titre"]) + mp3
         journal(f"MP3 prêt : {duree // 60} min {duree % 60:02d} s, {len(mp3) / 1e6:.1f} Mo "
                 f"(vitesse {effectifs['vitesse_parole']}).")
 
@@ -2769,7 +2806,7 @@ def main(arguments: list[str] | None = None) -> int:
             dossier = RACINE / "sortie"
             dossier.mkdir(exist_ok=True)
             (dossier / nom_fichier).write_bytes(mp3)
-            chapitres_texte = "\n".join(f"{minute_seconde(t)} {titre}" for t, titre in chapitres)
+            chapitres_texte = "\n".join(f"{minute_seconde(t)} {titre}" for t, titre in chapitres_a_plat(chapitres))
             (dossier / nom_fichier.replace(".mp3", ".txt")).write_text(
                 f"{script['titre']}\n\n{chapitres_texte}\n\n{texte_script}\n", encoding="utf-8")
             if vignette:
@@ -2792,7 +2829,7 @@ def main(arguments: list[str] | None = None) -> int:
             "type": "episode", "date": aujourd_hui, "titre": script["titre"],
             "sujets": script["sujets"][:nombre_sujets] if nombre_sujets else [],
             "transcription": texte_script[:20000],
-            "chapitres": [[round(t), t_titre] for t, t_titre in chapitres],
+            "chapitres": [[round(t), t_titre, *niveau] for t, t_titre, *niveau in chapitres],
             "regles": list(contenu.collectes or {}), "nombre_sujets": nombre_sujets,
             "mode": mode or "planifie", "debut": debut, "details": details, "duree": duree,
             "taille": len(mp3),
