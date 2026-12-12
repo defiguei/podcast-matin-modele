@@ -208,7 +208,9 @@ self.addEventListener("push", (ev) => {
   try { d = ev.data ? ev.data.json() : {}; } catch (e) { d = { corps: ev.data ? ev.data.text() : "" }; }
   ev.waitUntil(self.registration.showNotification(d.titre || "Podcast du matin", {
     body: d.corps || "", icon: "/app/icone-192.png", badge: "/app/badge.png",
-    tag: d.tag || "podcast", data: { url: d.url || "/app" },
+    // renotify : une notification qui en remplace une autre du même genre (deux mises à jour de suite)
+    // sonne et s'affiche quand même, au lieu de remplacer l'ancienne en silence.
+    tag: d.tag || "podcast", renotify: true, data: { url: d.url || "/app" },
   }));
 });
 self.addEventListener("notificationclick", (ev) => {

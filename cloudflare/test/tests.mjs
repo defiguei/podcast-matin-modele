@@ -1997,6 +1997,17 @@ await scenario("Après le déploiement : nouveautés annoncées par notification
   verifier(pushs.length === 0, "même version : rien", pushs.length);
   pushs = await installer(null);
   verifier(pushs.length === 0, "première installation : rien à annoncer", pushs.length);
+  // Une version plus récente publiée dans le modèle : annoncée par le bot sans ouvrir l'application, une seule fois.
+  const e0 = (await etat()).etat;
+  await envoyerJson(`${BOT}/test/etat`, { etat: { ...e0, maj: null, maj_annoncee: null, maj_verifie: "2000-01-01", maj_verifie_ms: 0 } });
+  await vider();
+  await horloge("2026-10-22T09:00", true);
+  pushs = await recus();
+  verifier(pushs.length === 1 && (await etat()).etat.maj_annoncee === "2099-01-01.1", "mise à jour disponible : une notification", pushs.length);
+  await envoyerJson(`${BOT}/test/etat`, { etat: { ...(await etat()).etat, maj_verifie_ms: Date.now() - 4 * 3600 * 1000 } });
+  await vider();
+  await horloge("2026-10-22T13:00", true);
+  verifier((await recus()).length === 0 && (await etat()).etat.maj_verifie_ms > Date.now() - 60000, "relue 3 heures plus tard, déjà annoncée : rien", (await recus()).length);
   // Sans /installer (activation du déploiement ratée) : le tic installe, une seule fois.
   await envoyerJson(`${BOT}/test/etat`, { etat: { ...(await etat()).etat, version_installee: "2026-10-21.1" } });
   await vider();

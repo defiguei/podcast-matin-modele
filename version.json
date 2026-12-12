@@ -1,8 +1,9 @@
 {
-  "version": "2026-12-12.3",
+  "version": "2026-12-12.4",
   "date": "2026-12-12",
   "titre": "Chaque sujet en chapitre, durée et ton selon le jour",
   "nouveautes": [
+    "Notifications : le bot te prévient quand une mise à jour est disponible (il vérifie toutes les 3 heures), et chaque notification sonne même si une autre du même genre est encore affichée.",
     "Chapitres : l'Actu locale et À creuser sont maintenant découpées par sujet, comme les Actualités globales.",
     "Chapitres : dans une rubrique qui traite plusieurs sujets (Actualités, Actu locale…), chaque sujet a son chapitre, listé sous la rubrique ; touche-le pour y aller, ou passe au suivant avec ⏭ (aussi dans ton appli de podcasts).",
     "Lecteur : passe d'une rubrique à l'autre (Actu locale, Actualités, Agenda…) avec ⏮ ⏭ sous le lecteur, ⏭ dans le mini-lecteur, ou piste suivante / précédente sur l'écran verrouillé et le casque ; la rubrique en cours s'affiche.",

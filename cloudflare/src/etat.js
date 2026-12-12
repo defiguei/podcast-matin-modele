@@ -21,18 +21,20 @@ import { nomValide, objetDuNom, objetAudio } from "./audio.js";
 import { nouvellesClesVapid, abonnementValide, envoyerNotification } from "./notifications.js";
 import { donneesApp, episodeApp, enregistrerRubrique, nouvelOrdre, REGLAGES_APP, LISTES_APP, lienAudio, cleEpisode, nettoyerResultats, nettoyerChapitres, rangerResultats, nettoyerSources, telechargerFeries } from "./miniapp.js";
 
-export const VERSION = "2026-12-12.3";
+export const VERSION = "2026-12-12.4";
 const MAX_REFAITS = 6;
 const REMPLACEMENT_MS = 60 * 60 * 1000;   // « Remplacer par un neuf » : l'ancien n'est retiré que si le neuf arrive dans l'heure
 const MAX_RECHERCHES = 15;
 export const JOURS_RATTRAPAGE = 30;   // un épisode se rattrape (ou se remplace) pour un jour passé, 30 jours au plus (podcast.py : JOURS_RATTRAPAGE)
 const MAJ_AUTO_MS = 10 * 60 * 1000;   // à l'ouverture de l'application : le modèle est relu au plus toutes les 10 minutes
+const MAJ_TIC_MS = 3 * 60 * 60 * 1000;   // sans ouvrir l'application : le bot relit le modèle toutes les 3 heures (7 h – 22 h)
 const MAX_EPISODES = 60;      // épisodes récents, dans l'état ; les plus anciens vont dans l'archive de leur mois
 const MAX_ARCHIVE_MOIS = 400; // épisodes gardés par mois d'archive (bien plus que nécessaire)
 const CONSERVATION_MOIS = 12; // audio, textes et archives : le mois en cours et les douze précédents
 
 // Nouveautés de cette version : annoncées par notification après la mise à jour.
 const NOUVEAUTES = [
+  "Notifications : le bot te prévient quand une mise à jour est disponible (il vérifie toutes les 3 heures), et chaque notification sonne même si une autre du même genre est encore affichée.",
   "Chapitres : l'Actu locale et À creuser sont maintenant découpées par sujet, comme les Actualités globales.",
   "Chapitres : dans une rubrique qui traite plusieurs sujets (Actualités, Actu locale…), chaque sujet a son chapitre, listé sous la rubrique ; touche-le pour y aller, ou passe au suivant avec ⏭ (aussi dans ton appli de podcasts).",
   "Lecteur : passe d'une rubrique à l'autre (Actu locale, Actualités, Agenda…) avec ⏮ ⏭ sous le lecteur, ⏭ dans le mini-lecteur, ou piste suivante / précédente sur l'écran verrouillé et le casque ; la rubrique en cours s'affiche.",
@@ -651,11 +653,15 @@ export class Etat extends DurableObject {
       await this.menageFichiers(etat, m.date).catch((erreur) => console.log("Ménage :", erreur.message));
       await this.ecrireEtat(etat);
     }
-    // Une fois par jour : une nouvelle version du modèle ?
-    if (this.env.MODELE && etat.maj_verifie !== m.date && m.heure >= "04:00") {
+    // Une nouvelle version du modèle ? Chaque jour après 4 h, puis toutes les 3 heures de 7 h à 22 h ;
+    // une version neuve est annoncée par notification, une seule fois.
+    const majDue = etat.maj_verifie !== m.date ? m.heure >= "04:00"
+      : m.heure >= "07:00" && m.heure < "22:00" && Date.now() - (etat.maj_verifie_ms || 0) >= MAJ_TIC_MS;
+    if (this.env.MODELE && majDue) {
       etat.maj_verifie = m.date;
       etat.maj_verifie_ms = Date.now();
       await this.verifierMaj(etat);
+      await this.annoncerMajDisponible(etat);
       await this.ecrireEtat(etat);
     }
     // Jours fériés téléchargés (hors Vaud et France) : on garde l'année en cours et la suivante.
@@ -726,6 +732,16 @@ export class Etat extends DurableObject {
     }
     await this.planifierReveil(await this.lireConfig(), await this.lireEtat()).catch((erreur) => console.log("Réveil :", erreur.message));
     return `✅ Bot activé, version ${VERSION}.`;
+  }
+
+  // Version plus récente publiée dans le modèle : une notification par version (touchée, elle ouvre
+  // l'application, qui montre « Mettre à jour »).
+  async annoncerMajDisponible(etat) {
+    if (!etat.maj || etat.maj_annoncee === etat.maj.version) return;
+    etat.maj_annoncee = etat.maj.version;
+    await this.notifier(etat, { titre: `🆕 Mise à jour disponible (${etat.maj.version})`,
+      corps: (etat.maj.nouveautes?.[0] || etat.maj.titre || "Touche pour la voir dans l'application.").slice(0, 200), url: "/app", tag: "maj" })
+      .catch((erreur) => console.log("Annonce de mise à jour :", erreur.message));
   }
 
   async annoncerVersion(etat) {
@@ -1402,6 +1418,8 @@ export class Etat extends DurableObject {
           // le modèle n'est relu que si la dernière vérification date de plus de 10 minutes.
           if (demande.auto && Date.now() - (etat.maj_verifie_ms || 0) < MAJ_AUTO_MS) return reponse();
           await this.verifierMaj(etat);
+          // L'application est ouverte : elle montre la nouvelle version, pas besoin de notification ensuite.
+          if (etat.maj) etat.maj_annoncee = etat.maj.version;
           etat.maj_verifie = ctx.aujourdHui;
           etat.maj_verifie_ms = Date.now();
           await this.ecrireEtat(etat);
